@@ -80,15 +80,16 @@ function subFlag(node, months, t, mode) {
   return { label: hit.some(m => chain.includes(m)) ? "以上層指數代替" : "由上層反推", months: hit, kind };
 }
 
-// t 月的變動為什麼沒有數字。offNsa = 總指數未季調序列（null = BLS 沒有發布）。
+// t 月的變動為什麼沒有數字。mode："yoy"、"mom"，或數字 k（k 個月年化）。offNsa = 總指數未季調序列（null = BLS 沒有發布）。
 // notes：月份 → 原因（例如 {"2025-10": "2025 年聯邦政府停擺"}）。有數字時回傳 ""。
 function gapReason(months, offNsa, t, mode, notes) {
   const lab = i => { const [y, m] = months[i].split("-"); return `${y} 年 ${+m} 月`; };
   const why = i => notes && notes[months[i]] ? `（${notes[months[i]]}）` : "";
   if (!ok(offNsa[t])) return `BLS 未發布 ${lab(t)}資料${why(t)}`;
-  const lag = mode === "yoy" ? 12 : 1;
+  const lag = mode === "yoy" ? 12 : mode === "mom" ? 1 : mode;
+  const word = mode === "yoy" ? "年增率" : mode === "mom" ? "月增率" : ` ${mode} 個月年化`;
   if (t - lag >= 0 && !ok(offNsa[t - lag])) {
-    return `BLS 未發布 ${lab(t - lag)}資料${why(t - lag)}，所以沒有 ${lab(t)}的${mode === "yoy" ? "年增率" : "月增率"}`;
+    return `BLS 未發布 ${lab(t - lag)}資料${why(t - lag)}，所以沒有 ${lab(t)}的${word}`;
   }
   return "";
 }

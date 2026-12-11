@@ -55,5 +55,8 @@ const notes = { "2025-10": "2025 年聯邦政府停擺" };
 assert.strictEqual(C.gapReason(months, idx, 2, "mom", notes), "BLS 未發布 2025 年 10 月資料（2025 年聯邦政府停擺）");
 assert.strictEqual(C.gapReason(months, idx, 3, "mom", notes), "BLS 未發布 2025 年 10 月資料（2025 年聯邦政府停擺），所以沒有 2025 年 11 月的月增率");
 assert.strictEqual(C.gapReason(months, idx, 4, "mom", notes), "");
+// 年化（k 個月前沒有數字）
+assert.strictEqual(C.gapReason(months, idx, 5, 3, notes), "BLS 未發布 2025 年 10 月資料（2025 年聯邦政府停擺），所以沒有 2026 年 1 月的 3 個月年化");
+assert.strictEqual(C.gapReason(months, idx, 4, 6, notes), "");   // 6 個月前在資料開始之前：不是缺資料
 
 console.log("compute.js 測試通過");
