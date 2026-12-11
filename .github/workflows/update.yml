@@ -1,0 +1,185 @@
+name: 更新 CPI Driver
+
+on:
+  schedule:
+    # 週一到週五 UTC 14:07（台北 22:07）。BLS 在美東 8:30 發布，夏令與標準時間都已經過了。
+    - cron: "7 14 * * 1-5"
+  workflow_dispatch:       # 在 Actions 頁面可以手動執行
+  push:
+    branches: [main]
+    paths: ["site/**", "pipeline/**", "build_site.py", ".github/workflows/update.yml", ".github/scripts/**"]
+
+permissions:
+  contents: write          # 把新資料 commit 回 repo
+  pages: write             # 部署 GitHub Pages
+  id-token: write
+  issues: write            # 失敗或需要確認時開 Issue
+
+concurrency:
+  group: cpi-driver
+  cancel-in-progress: false
+
+jobs:
+  # 第一段：查最新月份 → 有新資料才抓完整資料、計算、保存 → 產生網頁並上傳
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.publish.outputs.publish }}
+      fail_title: ${{ steps.report.outputs.fail_title }}
+      fail_body: ${{ steps.report.outputs.fail_body }}
+      errors: ${{ steps.report.outputs.errors }}
+      notice_title: ${{ steps.report.outputs.notice_title }}
+      notice_body: ${{ steps.report.outputs.notice_body }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: 查 BLS 最新月份（1 次請求）
+        id: latest
+        env:
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
+        run: |
+          set +e
+          python pipeline/build_data.py --latest > latest.out 2>&1
+          rc=$?
+          set -e
+          cat latest.out | tee -a run.log
+          [ "$rc" -eq 0 ] || exit "$rc"
+          latest="$(tail -n 1 latest.out)"
+          current="$(python -c 'import json; print(json.load(open("data/cpi.json"))["months"][-1])')"
+          echo "BLS 最新：$latest；資料檔：$current"
+          if [[ "$latest" > "$current" ]]; then new=true; else new=false; fi
+          # 排程執行且沒有新資料：到此結束。手動執行或修改程式時：照常重抓、重算並發布
+          if [ "$new" = "true" ] || [ "${{ github.event_name }}" != "schedule" ]; then fetch=true; else fetch=false; fi
+          [ "$fetch" = "true" ] || echo "BLS 沒有新資料"
+          echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
+
+      - name: 從 BLS API 抓完整資料並計算貢獻度（約 11 次請求）
+        if: steps.latest.outputs.fetch == 'true'
+        env:
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
+        run: python pipeline/build_data.py --api --out data/cpi.json --issue-file issue.json --notice-file notice.json 2>&1 | tee -a run.log
+
+      - name: 檢查資料有沒有變動
+        id: diff
+        if: steps.latest.outputs.fetch == 'true'
+        run: |
+          if git diff --quiet -- data/cpi.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "資料沒有變動"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 保存新資料
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cpi.json
+          git commit -m "BLS 資料更新：$(python -c 'import json; print(json.load(open("data/cpi.json"))["vintage"])')"
+          git push
+
+      - name: 決定要不要發布網站
+        id: publish
+        # 有新資料，或是手動執行、修改程式時才發布；排程執行且沒有新資料就到此結束
+        run: |
+          if [ "${{ steps.diff.outputs.changed }}" = "true" ] || [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 產生網頁
+        if: steps.publish.outputs.publish == 'true'
+        run: python build_site.py data/cpi.json public/index.html
+
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.publish.outputs.publish == 'true'
+        with:
+          path: public
+
+      - name: 整理 Issue 內容
+        id: report
+        if: always()
+        # 多行文字用 base64 傳給 issues 工作；內容來自 build_data.py，API key 已遮蔽
+        run: |
+          b64() { base64 -w0; }
+          errors="$( (grep -h '^::error::' run.log 2>/dev/null || true) | sed 's/^::error:://' )"
+          echo "errors=$(printf '%s' "$errors" | b64)" >> "$GITHUB_OUTPUT"
+          for kind in issue notice; do
+            name=$([ "$kind" = issue ] && echo fail || echo notice)
+            if [ -f "$kind.json" ]; then
+              echo "${name}_title=$(python -c "import json; print(json.load(open('$kind.json'))['title'])")" >> "$GITHUB_OUTPUT"
+              echo "${name}_body=$(python -c "import json; print(json.load(open('$kind.json'))['body'], end='')" | b64)" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+  # 第二段：發布到 GitHub Pages。
+  # 和上傳分成兩段（GitHub 官方範本的做法），中間多等一下，避免 GitHub 還沒準備好剛上傳的網頁檔案
+  # （錯誤訊息：No artifacts named "github-pages" were found）；第一次失敗會等 60 秒自動再試一次。
+  # 需要手動重跑時按「Re-run failed jobs」，只會重跑這一段，不會重複上傳網頁檔案。
+  deploy:
+    needs: update
+    if: needs.update.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.retry.outputs.page_url || steps.first.outputs.page_url }}
+    steps:
+      - name: 等 GitHub 準備好剛上傳的網頁檔案
+        run: sleep 20
+
+      - id: first
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: 第一次發布失敗，等 60 秒後再試
+        if: steps.first.outcome == 'failure'
+        run: sleep 60
+
+      - id: retry
+        if: steps.first.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+
+  # 第三段：開、留言、關閉 Issue。
+  # 失敗：開「CPI 更新失敗」（缺權重表時是「需要更新 YYYY 年 12 月權重表」），已有開著的同標題 Issue 就留言。
+  # 成功：上面兩種 Issue 留言「已恢復」並關閉；有新的「同層多項反推」時開「CPI 補值需要確認：…」。
+  issues:
+    needs: [update, deploy]
+    if: always() && needs.update.result != 'cancelled' && needs.deploy.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: 開、留言或關閉 Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          UPDATE_RESULT: ${{ needs.update.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          FAIL_TITLE: ${{ needs.update.outputs.fail_title }}
+          FAIL_B64: ${{ needs.update.outputs.fail_body }}
+          ERRORS_B64: ${{ needs.update.outputs.errors }}
+          NOTICE_TITLE: ${{ needs.update.outputs.notice_title }}
+          NOTICE_B64: ${{ needs.update.outputs.notice_body }}
+        run: |
+          d() { printf '%s' "$1" | base64 -d; }
+          export FAIL_BODY="$(d "$FAIL_B64")" ERRORS="$(d "$ERRORS_B64")" NOTICE_BODY="$(d "$NOTICE_B64")"
+          if [ "$UPDATE_RESULT" = "failure" ]; then
+            bash .github/scripts/issues.sh failure
+          elif [ "$DEPLOY_RESULT" = "failure" ]; then
+            FAIL_TITLE="" ERRORS="資料已更新，但發布到 GitHub Pages 失敗。可以在執行紀錄按「Re-run failed jobs」只重跑發布。" \
+              bash .github/scripts/issues.sh failure
+          else
+            bash .github/scripts/issues.sh success
+          fi

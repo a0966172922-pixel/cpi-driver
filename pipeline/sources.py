@@ -82,7 +82,9 @@ def fetch(series_ids, start_year, end_year, key, catalog=False):
     值為 "-" 的月份記成 None；整個月份沒回傳的就不在 dict 裡。
     """
     if not key:
-        raise BLSError("沒有設定 BLS_API_KEY")
+        raise BLSError("沒有設定 BLS_API_KEY\n"
+                       "排程：請到 Settings → Secrets and variables → Actions 新增名為 BLS_API_KEY 的 Secret；"
+                       "本機：先執行 export BLS_API_KEY=你的key")
     out, cat, no_data, n_req = {}, {}, [], 0
     ids = list(dict.fromkeys(series_ids))
     for k in range(0, len(ids), BATCH):
