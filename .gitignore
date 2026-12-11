@@ -3,3 +3,8 @@ __pycache__/
 public/
 .env
 raw.json
+# 排程執行時的暫存檔
+latest.out
+run.log
+issue.json
+notice.json
