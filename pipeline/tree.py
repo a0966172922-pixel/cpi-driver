@@ -1,7 +1,7 @@
 """
 CPI 項目樹狀結構與權重。
 
-讀取結構檔與權重 CSV、分配沒有指數項目的權重、補缺月、計算當月權重與貢獻度、驗證。
+讀取結構檔與權重 CSV、分配沒有指數項目的權重、補缺月（上層反推）、計算當月權重、季調權重與貢獻度、驗證。
 公式見 CLAUDE.md「二、3～5、7、10」。
 
 樹狀結構（pipeline/structure.json，由 make_structure.py 產生）：
@@ -97,7 +97,8 @@ def leaf_weights(struct, rows):
 # 指數、權重、貢獻都是和 months 對齊的 list；沒有數字的月份是 None。
 
 CORE_GROUPS = ("cg", "cs")
-TOL_FAIL, TOL_WARN = 0.02, 0.005
+TOL_FAIL = {"yoy": 0.03, "mom": 0.02}     # 超過就失敗（使用者 2026-12 決定）
+TOL_WARN = 0.005                            # 超過只警告
 
 
 def month_index(months):
@@ -117,20 +118,22 @@ def node_weights(struct, years):
     return out
 
 
-def fill_missing(struct, raw, months, years):
+def fill_missing(struct, raw, months, years, sa_method="implied"):
     """
-    項目缺月時用上層指數代替（CLAUDE.md「二、7」）。由上往下處理，上層先補好再補子項。
+    項目缺月時由上層補值（CLAUDE.md「二、7」）。由上往下處理，上層先補好再補子項。
     raw：{code: {"nsa": [...], "sa": [... 或 None（沒有季調序列）]}}
-    回傳 filled（同格式）、subst {code: {"nsa": [月份索引], "sa": [...]}}、fallback [(code, 月份)]。
+    回傳 filled（同格式）、subst {code: {"nsa": [月份索引], "sa": [...]}}、fallback [(code, "nsa"|"sa", 月份)]。
 
-    未季調（用在權重與年增率、月增率）：用上層反推。
-      同一年內，上層指數相對前一年 12 月的變動 = 各子項變動依 12 月權重的加權平均，所以
+    上層反推（未季調、季調都用）：
+      同一年內，上層指數相對前一年 12 月的變動 ≈ 各子項變動依 12 月權重的加權平均，所以
         R_缺(t) = [W_上層 × R_上層(t) − Σ 已知子項 w_j × R_j(t)] ÷ W_缺
       R = I(t) ÷ I(前一年 12 月)；同一個上層底下同時缺好幾項時，這幾項用同一個 R。
-      子項加總因此和上層一致。無法反推時（前一年 12 月也沒有數字、反推結果不合理）改用下面的做法，並列入 fallback。
-    季調（只用在月增率）：季調指數不能加權相加，所以用最近一層有季調序列的上層漲幅，
-      從前一個有數字的月份接續：I_i(t) = I_i(s) × A(t) ÷ A(s)。
-    總指數也沒有的月份（2025/10）整月留空，不代替。
+      未季調的 w 是 12 月相對重要性；季調的 w 用季調權重近似：w_j × SA_j(12月) ÷ NSA_j(12月)。
+      沒有季調序列的子項在季調反推裡用未季調指數（和月增率貢獻的做法一致）。
+    無法反推時（前一年 12 月沒有數字、上層沒有季調序列、反推結果不合理），
+      改用最近一層有指數的上層漲幅，從前一個有數字的月份接續：I_i(t) = I_i(s) × A(t) ÷ A(s)，並列入 fallback。
+    sa_method="chain"：季調一律用上層漲幅接續（開發比較用）。
+    總指數也沒有的月份（2025/10）整月留空，不補。
     """
     by = {n["code"]: n for n in struct}
     kids = children_map(struct)
@@ -142,59 +145,58 @@ def fill_missing(struct, raw, months, years):
     subst = {n["code"]: {"nsa": [], "sa": []} for n in struct}
     fallback = []
 
-    def chain(c, kind, t, A):
+    def chain(c, kind, t):
+        p = by[c]["parent"]
+        while p is not None and filled[p][kind] is None:
+            p = by[p]["parent"]
+        A = filled[p][kind] if p is not None else None
         F = filled[c][kind]
         last = max((s for s in range(t) if F[s] is not None), default=None)
         if A is None or last is None or A[t] is None or A[last] is None:
-            raise ValueError(f"{c} {months[t]}（{'季調' if kind == 'sa' else '未季調'}）沒有指數，也無法用上層代替")
+            raise ValueError(f"{c} {months[t]}（{'季調' if kind == 'sa' else '未季調'}）沒有指數，也無法由上層補值")
         F[t] = F[last] * A[t] / A[last]
 
-    # 未季調：上層反推
-    root = raw[root_code]["nsa"]
-    for n in struct:
-        P = n["code"]
-        if P not in kids:
-            continue
-        FP = filled[P]["nsa"]
-        for t in range(T):
-            if root[t] is None:
-                continue
-            M = [k for k in kids[P] if raw[k]["nsa"][t] is None]
-            if not M:
-                continue
-            y, mo = int(months[t][:4]), int(months[t][5:])
-            D, yy = (t - 12, y - 1) if mo == 12 else (t - mo, y - 1)
-            ok = (D >= 0 and yy in CW and FP[t] is not None and FP[D] is not None
-                  and all(filled[k]["nsa"][D] is not None for k in kids[P]))
-            if ok:
-                w = CW[yy]
-                WP, WM = sum(w[k] for k in kids[P]), sum(w[k] for k in M)
-                known = sum(w[k] * filled[k]["nsa"][t] / filled[k]["nsa"][D] for k in kids[P] if k not in M)
-                RP = FP[t] / FP[D]
-                RM = (WP * RP - known) / WM if WM > 0 else None
-                ok = RM is not None and RM > 0 and abs(RM - RP) <= 0.5
-            for k in M:
-                if ok:
-                    filled[k]["nsa"][t] = filled[k]["nsa"][D] * RM
-                else:
-                    chain(k, "nsa", t, FP)
-                    fallback.append((k, months[t]))
-                subst[k]["nsa"].append(t)
+    def eff(k, kind):
+        """反推時子項使用的序列：季調沒有序列就用未季調。"""
+        return filled[k][kind] if filled[k][kind] is not None else filled[k]["nsa"]
 
-    # 季調：最近一層有季調序列的上層漲幅
-    root = raw[root_code]["sa"]
-    for n in struct[1:]:
-        c = n["code"]
-        if raw[c]["sa"] is None:
-            continue
-        p = n["parent"]
-        while p is not None and filled[p]["sa"] is None:
-            p = by[p]["parent"]
-        A = filled[p]["sa"] if p is not None else None
-        for t in range(T):
-            if raw[c]["sa"][t] is None and root[t] is not None:
-                chain(c, "sa", t, A)
-                subst[c]["sa"].append(t)
+    for kind in ("nsa", "sa"):
+        root = raw[root_code][kind]
+        for n in struct:
+            P = n["code"]
+            if P not in kids:
+                continue
+            FP = filled[P][kind]
+            for t in range(T):
+                if root[t] is None:
+                    continue
+                M = [k for k in kids[P] if raw[k][kind] is not None and raw[k][kind][t] is None]
+                if not M:
+                    continue
+                y, mo = int(months[t][:4]), int(months[t][5:])
+                D, yy = (t - 12, y - 1) if mo == 12 else (t - mo, y - 1)
+                ok = kind == "nsa" or sa_method == "implied"
+                ok = (ok and FP is not None and D >= 0 and yy in CW and FP[t] is not None and FP[D] is not None
+                      and all(eff(k, kind)[D] is not None and filled[k]["nsa"][D] is not None for k in kids[P])
+                      and all(eff(k, kind)[t] is not None for k in kids[P] if k not in M))
+                if ok:
+                    if kind == "nsa":
+                        w = {k: CW[yy][k] for k in kids[P]}
+                    else:
+                        w = {k: CW[yy][k] * eff(k, kind)[D] / filled[k]["nsa"][D] for k in kids[P]}
+                    WP, WM = sum(w.values()), sum(w[k] for k in M)
+                    known = sum(w[k] * eff(k, kind)[t] / eff(k, kind)[D] for k in kids[P] if k not in M)
+                    RP = FP[t] / FP[D]
+                    RM = (WP * RP - known) / WM if WM > 0 else None
+                    ok = RM is not None and RM > 0 and abs(RM - RP) <= 0.5
+                for k in M:
+                    if ok:
+                        filled[k][kind][t] = filled[k][kind][D] * RM
+                    else:
+                        chain(k, kind, t)
+                        if kind == "nsa" or sa_method == "implied":
+                            fallback.append((k, kind, months[t]))
+                    subst[k][kind].append(t)
     return filled, subst, fallback
 
 
@@ -248,9 +250,10 @@ def contributions(W, nsa, sa, tot_nsa, tot_sa, months):
     """
     W：{年份: {code: 12 月權重（%）}}；nsa、sa：{code: 指數}（sa 為 None 的項目改用未季調）。
     回傳 dict：
-      w       當月權重 w_i(t)
-      mom     月增率貢獻（季調漲幅 × 上月權重）
-      mom_nsa 月增率貢獻（未季調漲幅 × 上月權重；驗證用）
+      w       當月權重 w_i(t)（未季調推算）
+      wsa     季調權重 w_i(t) × [SA_i(t) ÷ NSA_i(t)] ÷ [SA_總(t) ÷ NSA_總(t)]（和 BLS 新聞稿 Table 6 一致）
+      mom     月增率貢獻（季調漲幅 × 上月季調權重；沒有季調序列的項目用未季調漲幅與未季調權重）
+      mom_nsa 月增率貢獻（未季調漲幅 × 上月未季調權重；驗證用）
       yoy     年增率貢獻（未季調，跨 1 月分兩段）
       total   {"mom": 總指數季調月增率, "mom_nsa": 未季調月增率, "yoy": 未季調年增率}
     貢獻單位是百分點；總指數變動單位是 %。
@@ -258,6 +261,7 @@ def contributions(W, nsa, sa, tot_nsa, tot_sa, months):
     T = len(months)
     codes = list(next(iter(W.values())))
     w = monthly_weights(W, nsa, tot_nsa, months)
+    wsa = sa_weights(w, {c: (sa[c] if sa.get(c) is not None else nsa[c]) for c in codes}, nsa, tot_nsa, tot_sa)
     mom = {c: [None] * T for c in codes}
     mom_nsa = {c: [None] * T for c in codes}
     yoy = {c: [None] * T for c in codes}
@@ -268,16 +272,13 @@ def contributions(W, nsa, sa, tot_nsa, tot_sa, months):
         if total["mom_nsa"][t] is None:
             continue
         for c in codes:
-            wp = w[c][t - 1]
-            if wp is None:
-                continue
             X = sa[c] if sa.get(c) is not None else nsa[c]
             ch = _pct(X[t], X[t - 1])
-            if ch is not None and total["mom"][t] is not None:
-                mom[c][t] = wp * ch / 100
+            if ch is not None and total["mom"][t] is not None and wsa[c][t - 1] is not None:
+                mom[c][t] = wsa[c][t - 1] * ch / 100
             ch = _pct(nsa[c][t], nsa[c][t - 1])
-            if ch is not None:
-                mom_nsa[c][t] = wp * ch / 100
+            if ch is not None and w[c][t - 1] is not None:
+                mom_nsa[c][t] = w[c][t - 1] * ch / 100
     for t in range(12, T):
         s = t - 12
         d, y = _dec_of(months, t) if int(months[t][5:]) != 12 else (s, int(months[s][:4]))
@@ -291,7 +292,51 @@ def contributions(W, nsa, sa, tot_nsa, tot_sa, months):
             if None in (I[t], I[s], I[d], wo):
                 continue
             yoy[c][t] = wo * (I[d] / I[s] - 1) + link * W[y][c] * (I[t] / I[d] - 1)
-    return {"w": w, "mom": mom, "mom_nsa": mom_nsa, "yoy": yoy, "total": total}
+    return {"w": w, "wsa": wsa, "mom": mom, "mom_nsa": mom_nsa, "yoy": yoy, "total": total}
+
+
+def sa_weights(w, X, nsa, tot_nsa, tot_sa):
+    """季調權重：w × [X(t) ÷ NSA(t)] ÷ [SA_總(t) ÷ NSA_總(t)]；X 是季調指數（沒有季調序列的項目就是未季調，比值為 1）。"""
+    out = {}
+    for c, wc in w.items():
+        row = []
+        for t, v in enumerate(wc):
+            ok = None not in (v, X[c][t], nsa[c][t], tot_sa[t], tot_nsa[t])
+            row.append(v * (X[c][t] / nsa[c][t]) / (tot_sa[t] / tot_nsa[t]) if ok else None)
+        out[c] = row
+    return out
+
+
+def node_own_mom(struct, res, filled, tot_nsa, tot_sa, leaves):
+    """
+    上層自己的季調月增率貢獻（CLAUDE.md「二、4」：逐層展開時，上層總計線 = 這個值，
+    和子項加總的差額是該層的「季調差異」）。
+    上層權重 = 底下最細項目的未季調當月權重加總，再換成季調權重；上層漲幅用上層自己的季調指數。
+    只算底下最細項目都在 leaves 裡（核心模式：全部是核心項目）、而且有季調序列的上層；其他回傳 None。
+    """
+    kids = children_map(struct)
+    T = len(tot_nsa)
+
+    def under(c):
+        return [c] if c not in kids else [x for k in kids[c] for x in under(k)]
+    out = {}
+    for n in struct[1:]:
+        c = n["code"]
+        if c not in kids or filled[c]["sa"] is None:
+            continue
+        L = under(c)
+        if any(l not in leaves for l in L):
+            continue
+        S, N = filled[c]["sa"], filled[c]["nsa"]
+        row = [None] * T
+        for t in range(1, T):
+            ws = [res["w"][l][t - 1] for l in L]
+            if None in ws or None in (S[t], S[t - 1], N[t - 1], tot_sa[t - 1], tot_nsa[t - 1], res["total"]["mom"][t]):
+                continue
+            wp = sum(ws) * (S[t - 1] / N[t - 1]) / (tot_sa[t - 1] / tot_nsa[t - 1])
+            row[t] = wp * (S[t] / S[t - 1] - 1)
+        out[c] = row
+    return out
 
 
 def sum_over(res_part, codes, t):
@@ -316,7 +361,7 @@ def check_totals(res, months, label, first=1):
             d = sv - tv
             diffs[kind][t] = d
             name = f"{label}{'年增率' if kind == 'yoy' else '月增率'} {months[t]}：各項加總 {sv:.4f}、總指數 {tv:.4f}、差 {d:+.4f} 個百分點"
-            if abs(d) > TOL_FAIL:
+            if abs(d) > TOL_FAIL[kind]:
                 errors.append(name)
             elif abs(d) > TOL_WARN:
                 warns.append(name)

@@ -22,12 +22,14 @@ from difflib import SequenceMatcher
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sources                                           # noqa: E402
-from tree import (CORE_GROUPS, base_weights, check_totals, contributions, fill_missing,  # noqa: E402
-                  load_structure, weight_years)
+from tree import (CORE_GROUPS, TOL_FAIL, base_weights, check_totals, contributions, fill_missing,  # noqa: E402
+                  load_structure, node_own_mom, weight_years)
 
 FIRST_MONTH = "2015-12"            # 2016 年權重的起點；網頁從 2016 年 1 月開始
 ROOT, CORE = "SA0", "SA0L1E"
 OFFICIAL = {"cpi": "SA0", "core": "SA0L1E", "food": "SAF1", "energy": "SA0E", "cg": "SACL1E", "cs": "SASLE"}
+NEW_GAP_LIMIT = 3.0                # 最新月份新出現缺值的項目，權重合計超過這個 % 就失敗（使用者 2026-12 決定）
+RELEASE_DATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_dates.csv")
 OFFICIAL_EN = {"SA0L1E": "All items less food and energy", "SA0E": "Energy",
                "SACL1E": "Commodities less food and energy commodities", "SASLE": "Services less energy services"}
 
@@ -80,8 +82,11 @@ def month_list(last):
     return out
 
 
-def compute(raw):
-    """原始數字 → 貢獻度、驗證結果。回傳 (data, report)；驗證不通過時丟出 ValueError。"""
+def compute(raw, sa_method="implied"):
+    """
+    原始數字 → 貢獻度、驗證結果。回傳 (data, report)；驗證不通過時丟出 ValueError。
+    最新月份 = 總指數（未季調）有數字的最後一個月；總指數還沒有數字的月份視為 BLS 還沒發布，不算錯誤。
+    """
     struct = load_structure()
     V = raw["values"]
     check_names(struct, raw.get("names", {}))
@@ -116,7 +121,8 @@ def compute(raw):
     rawn = {n["code"]: {"nsa": series(sources.NSA + n["code"], False),
                         "sa": series(sources.SA + n["code"], False) if n["sa"] else None} for n in struct}
     rawn[ROOT] = official["cpi"]
-    filled, subst, fallback = fill_missing(struct, rawn, months, need)
+    check_new_gaps(struct, rawn, months, need)
+    filled, subst, fallback = fill_missing(struct, rawn, months, need, sa_method=sa_method)
 
     leaves = [n["code"] for n in struct if n["leaf"]]
     core_leaves = [n["code"] for n in struct if n["leaf"] and n["group"] in CORE_GROUPS]
@@ -127,14 +133,70 @@ def compute(raw):
     res = contributions(W, nsa, sa, official["cpi"]["nsa"], official["cpi"]["sa"], months)
     resc = contributions(Wc, {c: nsa[c] for c in core_leaves}, {c: sa[c] for c in core_leaves},
                          official["core"]["nsa"], official["core"]["sa"], months)
+    own = node_own_mom(struct, res, filled, official["cpi"]["nsa"], official["cpi"]["sa"], set(leaves))
+    ownc = node_own_mom(struct, resc, filled, official["core"]["nsa"], official["core"]["sa"], set(core_leaves))
     d1, e1, w1 = check_totals(res, months, "CPI ")
     d2, e2, w2 = check_totals(resc, months, "核心 CPI ")
     report = {"months": months, "struct": struct, "filled": filled, "subst": subst, "W": W, "Wc": Wc,
-              "res": res, "resc": resc, "fallback": fallback, "diffs": {"cpi": d1, "core": d2}, "warnings": w1 + w2, "gap": gap,
+              "res": res, "resc": resc, "own": own, "ownc": ownc, "fallback": fallback, "diffs": {"cpi": d1, "core": d2}, "warnings": w1 + w2, "gap": gap,
               "official": official, "requests": raw.get("requests"), "no_data": raw.get("no_data", [])}
     if e1 or e2:
-        raise ValueError("各項貢獻加總和總指數變動的差異超過 0.02 個百分點：\n  " + "\n  ".join((e1 + e2)[:20]))
+        raise ValueError(f"各項貢獻加總和總指數變動的差異太大（年增率超過 {TOL_FAIL['yoy']}、月增率超過 {TOL_FAIL['mom']} 個百分點）：\n  "
+                         + "\n  ".join((e1 + e2)[:20]))
     return make_data(report), report
+
+
+def check_new_gaps(struct, rawn, months, years):
+    """
+    最新月份「上個月有、這個月沒有」的最細項目（未季調或季調），權重合計超過 NEW_GAP_LIMIT % 就失敗，
+    避免 BLS 資料異常時大量項目被上層補值而沒人發現。權重用最新月份使用的 12 月表（正規化成 100）。
+    """
+    t = len(months) - 1
+    y = int(months[t][:4]) - (0 if months[t][5:] == "12" else 1)
+    W = base_weights(struct, [y])[y]
+    lost = []
+    for n in struct:
+        if not n["leaf"]:
+            continue
+        for kind in ("nsa", "sa"):
+            X = rawn[n["code"]][kind]
+            if X is not None and X[t] is None and X[t - 1] is not None:
+                lost.append(n)
+                break
+    total = sum(W[n["code"]] for n in lost)
+    if total > NEW_GAP_LIMIT:
+        names = "、".join(f"{n['zh']}（{n['code']}，{W[n['code']]:.2f}%）" for n in sorted(lost, key=lambda n: -W[n["code"]]))
+        raise ValueError(f"{months[t]} 有 {len(lost)} 個項目上個月有數字、這個月沒有，權重合計 {total:.2f}%，"
+                         f"超過 {NEW_GAP_LIMIT:g}%：請先確認 BLS 資料是否異常，再決定是否放寬這項檢查\n" + names)
+    return lost
+
+
+def _dst_us(d):
+    """美國夏令時間：3 月第二個星期日 ～ 11 月第一個星期日。"""
+    def nth_sunday(y, m, n):
+        first = date(y, m, 1)
+        return first.toordinal() + (6 - first.weekday()) % 7 + 7 * (n - 1)
+    return nth_sunday(d.year, 3, 2) <= d.toordinal() < nth_sunday(d.year, 11, 1)
+
+
+def load_releases(last):
+    """
+    pipeline/release_dates.csv → 資料月份晚於 last 的發布時間（美東 8:30，換算成台北時間）。
+    網頁顯示下一個還沒到的時間；沒有未來日期時就不顯示。
+    """
+    import csv
+    out = []
+    if not os.path.exists(RELEASE_DATES):
+        return out
+    with open(RELEASE_DATES, encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            m, d = r["data_month"].strip(), r["release_date"].strip()
+            if m <= last:
+                continue
+            dd = date.fromisoformat(d)
+            hh = 20 if _dst_us(dd) else 21                 # 美東 8:30 = 台北 20:30（夏令）／21:30
+            out.append({"m": m, "et": f"{d} 08:30", "tpe": f"{d}T{hh}:30:00+08:00"})
+    return sorted(out, key=lambda x: x["tpe"])
 
 
 def _r(v, d):
@@ -165,7 +227,11 @@ def make_data(rep):
             node["group"] = n["group"]
         sub = {k: [months[t] for t in subst[c][k] if t >= 1] for k in ("nsa", "sa")}
         if sub["nsa"] or sub["sa"]:
-            node["sub"] = sub                       # 以上層指數代替的月份
+            # 由上層補值的月份；chain = 其中無法反推、改用上層漲幅接續的月份（網頁標示「以上層指數代替」，其餘標示「由上層反推」）
+            ch = {k: [m for (cc, kk, m) in rep["fallback"] if cc == c and kk == k and m in sub[k]] for k in ("nsa", "sa")}
+            if ch["nsa"] or ch["sa"]:
+                sub["chain"] = ch
+            node["sub"] = sub
         nodes.append(node)
 
     def pack(r, codes):
@@ -188,13 +254,16 @@ def make_data(rep):
         "source": "api",
         "vintage": f"BLS · 資料至 {last[:4]} 年 {int(last[5:])} 月",
         "revised": "",
-        "nextRelease": "",
+        "releases": load_releases(last),
         "months": months[1:],
         "official": {k: {"nsa": [_r(x, 3) for x in v["nsa"][cut]], "sa": [_r(x, 3) for x in v["sa"][cut]]}
                      for k, v in rep["official"].items()},
         "nodes": nodes,
         "contrib": {"cpi": pack(res, list(res["yoy"])), "core": pack(resc, list(resc["yoy"]))},
         "totals": {"cpi": totals(res, "cpi"), "core": totals(resc, "core")},
+        # 上層自己的季調月增率貢獻（逐層展開時的總計線；和子項加總的差額是該層的季調差異）
+        "own": {"cpi": {c: [_r(v, 5) for v in r[cut]] for c, r in rep["own"].items()},
+                "core": {c: [_r(v, 5) for v in r[cut]] for c, r in rep["ownc"].items()}},
     }
 
 
@@ -241,7 +310,7 @@ def main():
     n_sub = sum(1 for n in data["nodes"] if n.get("sub"))
     print(f"{data['vintage']} | {data['months'][0]} → {data['months'][-1]} | 節點 {len(data['nodes'])}，"
           f"最細項目 {len(data['contrib']['cpi'])}（核心 {len(data['contrib']['core'])}） | "
-          f"API 請求 {rep['requests'] if rep['requests'] is not None else '—'} 次 | 以上層指數代替的項目 {n_sub} 個 | "
+          f"API 請求 {rep['requests'] if rep['requests'] is not None else '—'} 次 | 由上層補值的項目 {n_sub} 個 | "
           f"整月沒有資料：{'、'.join(rep['gap']) or '無'}")
 
 
