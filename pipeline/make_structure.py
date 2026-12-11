@@ -40,7 +40,7 @@ PARENT_FIX = {
     "SEEE": "SAE21",     # 資訊科技硬體與服務屬於資訊與資訊處理；cu.item 把它放在和資訊處理同一層
 }
 FOOD_ROOT = "SAF1"                          # 食品（含外食，不含酒類）
-ENERGY_ROOTS = ("SEHE", "SEHF", "SETB")     # 燃油及其他燃料、能源服務、機動車燃料
+ENERGY_ROOTS = ("SEHE", "SEHF", "SETB")     # 燃油及其他燃料、能源服務、車用燃料
 GROUPS = {"food": "食品", "energy": "能源", "cg": "核心商品", "cs": "核心服務"}
 FIRST_MONTH = "2015M12"
 TOL_PARENT, TOL_GROUP = 0.02, 0.05
