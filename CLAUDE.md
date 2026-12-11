@@ -32,6 +32,7 @@
 | 路徑 | 用途 |
 |---|---|
 | `.github/workflows/update.yml` | 排程：查新資料、抓資料、計算、commit、部署 GitHub Pages、失敗開 Issue |
+| `.github/scripts/issues.sh` | 排程結束後用 `gh` 開、留言、關閉 Issue（`update.yml` 的 `issues` 工作呼叫） |
 | `pipeline/build_data.py` | 產生資料檔的主程式（argparse；錯誤一律轉成 `::error::` 逐行輸出後 `sys.exit(1)`） |
 | `pipeline/sources.py` | 呼叫 BLS API（以及必要時的手動備援來源） |
 | `pipeline/tree.py` | 建立樹狀結構、計算權重與貢獻度（對 CPI、對核心 CPI，年增率、月增率）、驗證 |
@@ -44,6 +45,7 @@
 | `site/compute.js` | 網頁端只做顯示用的加總與漲幅計算（貢獻度已在 Python 算好），結尾 `if (typeof module !== "undefined") module.exports = {...}` 方便用 node 測試 |
 | `tests/compute.test.js` | `compute.js` 的測試（`node tests/compute.test.js`），重點是空月份不產生 `NaN` |
 | `tests/test_pipeline.py` | 資料流程的測試（`python -m unittest discover tests`）：權重年份交接、補值通知 |
+| `tests/test_issues.py` | `issues.sh` 的測試：用假的 `gh` 模擬失敗開 Issue、重複失敗留言、成功關閉、補值通知 |
 | `build_site.py` | 把 `data/cpi.json` 與 `compute.js` 嵌入模板，補上文件開頭（`lang="zh-Hant"`、viewport），輸出 `public/index.html` |
 | `pipeline/release_dates.csv` | BLS CPI 發布日期（`data_month,release_date`，美東 8:30 發布）；每年年底人工加入下一年 |
 | `data/cpi.json` | 最新資料（排程自動 commit） |
@@ -364,7 +366,8 @@ w_i(t) = w_i(12月) × [ I_i(t) ÷ I_i(12月) ] ÷ [ I_總(t) ÷ I_總(12月) ]
 - 如果已經有**開著的**「CPI 更新失敗」Issue：**在上面留言**，不要重開新的。
 - 失敗原因明確需要人處理時，用 `build_data.py --issue-file` 寫出的標題取代「CPI 更新失敗」（目前只有「需要更新 YYYY 年 12 月權重表」）。
 - 照常更新但需要人確認時（`--notice-file`，目前只有「CPI 補值需要確認：…」）：開 Issue（已有同標題的開著的 Issue 就留言），不讓執行失敗。
-- 下次執行**成功**時：自動在該 Issue 留言「已恢復」並**關閉**。
+- 下次執行**成功**時：自動在該 Issue 留言「已恢復」並**關閉**。（只關「CPI 更新失敗」與「需要更新 YYYY 年 12 月權重表」；「CPI 補值需要確認」要人處理完手動關閉）
+- 發布到 GitHub Pages 失敗也開「CPI 更新失敗」（資料已 commit，按 Re-run failed jobs 只重跑發布）。
 - 用 Actions 內建的 `gh` CLI 與 `GITHUB_TOKEN` 實作（workflow 加 `issues: write`）；這不違反「只用 Python 標準函式庫」。
 - Issue 內容不能含 API key（見下）。
 

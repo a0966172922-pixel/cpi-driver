@@ -2,7 +2,7 @@
 
 美國 CPI 物價的細項貢獻度拆解。依 BLS 的 CPI 項目階層逐層展開，每一層都顯示對 CPI 總指數（以及核心 CPI）年增率、月增率的貢獻。權重用 BLS 每年公布的 12 月「相對重要性」表，指數用 BLS API 的 CPI-U 美國城市平均序列。
 
-> 開發中：目前完成樹狀結構、權重檔、抓資料與貢獻度計算（Python），以及網站（主圖、逐層展開、自訂組合、漲幅走勢、下載圖表）；自動更新排程尚未完成。
+GitHub Actions 每個工作日台北時間 22:07 自動檢查 BLS 有沒有新資料，有的話抓資料、計算、驗證，更新網站；失敗時自動開 Issue 通知。
 
 ## 網站功能
 
@@ -32,7 +32,7 @@
 - **配色**：依位置使用公司 9 色（#156082、#E97132、#196B24、#0F9ED5、#A02B93、#4EA72E、#00897B、#FF8080、#C8102E），子項超過 9 項時把相對重要性最小的併入灰色「其他」；深色模式把其中 4 色稍微調亮。
 - **和 BLS 新聞稿的小差異**：BLS 表上「未抽樣」項目的權重按同層比例分給有指數的項目，所以少數項目的相對重要性和 BLS 公布的略有不同（例如戶外設備與用品多約 0.1 個百分點）；由上層反推的月份，貢獻也可能和 BLS 略有差異。
 
-## 計算方法（目前已確定的部分）
+## 計算方法
 
 - **樹狀結構**：依 BLS 項目代碼表 `cu.item` 的層級，最細到有指數的 item strata，共 266 個節點、179 個最細項目。上層底下只有一個有指數的子項時，不再往下展開，直接用上層自己的指數和權重：自有住宅設算租金（市場說的 OER）、個人照護服務。
 - **家務維護服務不往下展開**：它底下的家事服務、園藝與草坪維護、家用品修理常常同一個月好幾項一起沒有指數，連上層本身也沒有，這時各子項由上層反推出來的數字沒有意義，所以改成最細項目，只顯示整體的數字。程式每次都會檢查其他上層有沒有同樣的情況（同一個月 2 項以上子項同時反推，或上層本身也是反推）；有的話資料照常更新，但會自動開 Issue「CPI 補值需要確認」通知，處理方式是把那個上層加進 `pipeline/make_structure.py` 的 `LEAF_FIX`。
@@ -57,13 +57,63 @@
 | `pipeline/sources.py` | 呼叫 BLS API（檢查回應狀態；只有連線逾時會再試 1 次） |
 | `pipeline/build_data.py` | 產生資料檔的主程式：抓資料 → 計算 → 驗證 → 寫出 `data/cpi.json` |
 | `pipeline/release_dates.csv` | BLS CPI 發布日期（網頁顯示下一次發布時間用），每年年底更新 |
-| `data/cpi.json` | 最新資料（之後由排程自動更新） |
+| `data/cpi.json` | 最新資料（排程自動更新） |
+| `.github/workflows/update.yml` | 排程：查新資料、抓資料、計算、commit、部署 GitHub Pages、失敗時開 Issue |
+| `.github/scripts/issues.sh` | 排程結束後開、留言、關閉 Issue |
 | `site/template.html` | 網頁模板（版面、樣式與互動程式） |
 | `site/compute.js` | 網頁端的加總、漲幅與數字格式（貢獻度已在 Python 算好） |
 | `build_site.py` | 把資料與 `compute.js` 嵌入模板，產生 `public/index.html` |
 | `tests/compute.test.js` | `compute.js` 的測試，確認沒有數字的月份不會出錯 |
 | `tests/test_pipeline.py` | 資料流程的測試：每年 1、2 月權重表交接、補值通知 |
+| `tests/test_issues.py` | 排程開、留言、關閉 Issue 的測試（用假的 GitHub 指令） |
 | `bls_raw/` | 手動下載的 BLS 原始檔：相對重要性表、`cu.item`、`cu.series`、新聞稿 |
+
+## 第一次設定
+
+1. **申請 BLS API key**：到 <https://data.bls.gov/registrationEngine/> 填機構名稱與 email，key 會寄到信箱，點信裡的連結啟用。
+2. **建立 repository**：登入 GitHub → 右上角「+」→ New repository。名稱填 `cpi-driver`，選 **Public**，其他不用勾，按 Create repository。
+   免費帳號只有公開的 repository 能架 GitHub Pages 網站。API key 放在下一步的 Secrets 裡，不會公開。
+3. **上傳檔案**：在新 repository 頁面點「uploading an existing file」，把這個資料夾裡的所有內容拖進去，按 Commit changes。
+   `.github` 是隱藏資料夾，Mac 的 Finder 預設看不到，要先按 `Cmd + Shift + .` 顯示隱藏檔再一起拖。上傳後確認 repository 裡有 `.github/workflows/update.yml` 和 `.github/scripts/issues.sh`。
+   如果還是漏掉，可以點 Add file → Create new file，檔名輸入 `.github/workflows/update.yml`，再把檔案內容貼上（`issues.sh` 也一樣）。
+4. **存入 API key**：Settings → Secrets and variables → Actions → New repository secret。Name 填 `BLS_API_KEY`，Secret 貼上 key。
+5. **開啟網站**：Settings → Pages → Build and deployment → Source 選 **GitHub Actions**。
+6. **確認 Actions 可以寫入**：Settings → Actions → General：
+   - Actions permissions 選「Allow all actions and reusable workflows」（預設就是）。
+   - 最下面 Workflow permissions 維持預設即可（排程檔自己會要求 commit、部署、開 Issue 的權限）。如果之後執行時出現 `Resource not accessible by integration` 或 `Permission denied`，改選「Read and write permissions」後按 Save。
+   - 不要替 `main` 分支設定「必須經過 Pull Request 才能修改」的保護規則，否則排程無法 commit 新資料。
+7. **通知設定**（建議）：
+   - 在 repository 頁面右上角按 **Watch** → 選 **All Activity**（或 Custom 勾 Issues），排程開的 Issue 才會寄信給你。
+   - 個人設定 → Notifications → System → Actions：勾 Email、選「Only notify for failed workflows」，執行失敗時另外會收到 GitHub 的信。
+8. **手動跑第一次**：Actions 分頁 → 左側「更新 CPI Driver」→ 右邊 Run workflow → Branch 選 `main` → Run workflow。大約兩到三分鐘，成功後網址是 `https://你的帳號.github.io/cpi-driver/`。
+
+### 怎麼確認第一次成功
+
+- Actions 分頁裡這次執行是綠色勾勾，三個工作 `update`、`deploy`、`issues` 都成功。
+- 點進 `update` →「從 BLS API 抓完整資料並計算貢獻度」，最後一行像這樣：
+  `BLS · 資料至 2026 年 11 月 | 2016-01 → 2026-11 | 節點 266，最細項目 179（核心 115） | API 請求 11 次 | …`。
+  前面幾行如果有黃色的 `::warning::`（差異超過 0.005 個百分點的月份）是正常的，只有紅色的 `::error::` 才是失敗。
+- 點進 `deploy`，上方會顯示網站網址；打開網頁，頁首寫「BLS · 資料至 …」，月份是 BLS 最新公布的月份。
+- Issues 分頁沒有新的「CPI 更新失敗」。
+
+## 之後的運作
+
+- **排程時間**：每個週一到週五台北時間 22:07 執行（BLS 在美東 8:30 發布，夏令與標準時間都已經過了）。
+- **有新資料才更新**：先用 1 次 API 請求查 BLS 最新月份，和 `data/cpi.json` 比較；沒有新資料就結束，不 commit、不重新部署。有新資料時重抓 2016 年以來的完整歷史（約 11 次請求，每天上限 500 次），因為 BLS 每年 2 月會修正過去 5 年的季調因子。計算並驗證通過後，commit「BLS 資料更新：…」並重新部署網站。
+- **手動執行或修改程式時**（Actions → Run workflow，或 push 了 `site/`、`pipeline/`、`build_site.py`、`.github/` 底下的檔案）：一律重抓、重算並重新部署。
+- **失敗時自動開 Issue**：網站維持上一版，排程自動開一個「**CPI 更新失敗**」Issue，內文是錯誤訊息和該次執行的連結。已經有開著的同標題 Issue 時改成在上面留言，不會重開。下一次執行成功時，會留言「已恢復」並自動關閉。
+  - 缺 12 月權重表時，Issue 標題改成「**需要更新 YYYY 年 12 月權重表**」，內文有下載網址與步驟（見「每年 2 月」）。補上之前，每個工作日的排程都會再失敗一次並在 Issue 上留言。
+  - 發布到 GitHub Pages 失敗時也會開「CPI 更新失敗」，資料已經 commit；到該次執行按 **Re-run failed jobs** 只重跑發布。
+- **補值通知**：如果某個上層出現「同一個月 2 項以上子項同時由上層反推」或「上層本身是反推、底下又有子項反推」，網站**照常更新**，另外開一個「**CPI 補值需要確認：{上層名稱}**」Issue，列出月份。處理方式：把該上層加進 `pipeline/make_structure.py` 的 `LEAF_FIX`，執行 `python pipeline/make_structure.py` 重建結構檔後 commit。這個 Issue 不會自動關閉，處理完請手動關閉；還沒處理時，之後每次更新都會在上面留言。
+- **常見錯誤與解法**（Issue 的錯誤訊息會寫原因）：
+  - **沒有設定 BLS_API_KEY**：照「第一次設定」第 4 步新增 Secret。
+  - **BLS API key 錯誤或失效**：重新申請或啟用 key，到 Settings → Secrets and variables → Actions 更新 `BLS_API_KEY`。
+  - **今天的請求額度已用完**：額度在美東時間午夜重置，隔天排程會自動重試；急的話隔天手動執行。
+  - **連不上 BLS API**：程式已經再試過 1 次。通常是 BLS 暫時故障，等下一次排程即可。
+  - **差異超過失敗門檻**（年增率 0.03、月增率 0.02 個百分點）或**最新月份有一批項目突然沒有數字**（權重合計超過 3%）：BLS 的資料可能有異狀，先到 BLS 網站確認；需要調整程式時請找維護的人。
+  - **API 回傳的序列和結構檔對不上**：BLS 改了項目結構，照「BLS 改項目結構時：重建結構檔」處理。
+- **60 天沒有活動會停用排程**：公開 repository 連續 60 天沒有任何 commit，GitHub 會自動停用排程。正常情況下每月都有資料 commit，不會碰到；如果被停用，到 Actions →「更新 CPI Driver」按 **Enable workflow**。
+- **修改網頁**：編輯 `site/template.html` 並 commit，會自動重新部署。
 
 ## 每年 2 月：更新相對重要性表
 
@@ -111,6 +161,18 @@ BLS 每年 2 月左右公布前一年 12 月的相對重要性表，1 月 CPI �
    既有的中文名稱與商品／服務分類會保留；新項目暫用英文名稱並列出，需要補上中文名稱，最細項目還要在 `structure.json` 補上 `type`（`c` 商品、`s` 服務）後重跑。
 3. 程式會逐年檢查「每個上層權重 = 子項加總」，以及食品、能源、核心商品、核心服務的權重和 BLS 公布的特殊彙總一致；不通過會列出原因。
 
+## 手動更新（備援）
+
+排程有問題、但 BLS API 正常時，可以在自己的電腦上更新資料（需要 API key，見「本機測試」）：
+
+```
+python pipeline/build_data.py --api --out data/cpi.json
+```
+
+然後 commit `data/cpi.json`，再到 Actions → Run workflow 重新部署（排程執行時會重抓一次資料，結果相同）。
+
+BLS API 本身故障時沒有其他備援來源（BLS 網站會擋程式下載），網站會維持上一版，等 API 恢復後排程會自動更新。
+
 ## 本機測試
 
 需要 BLS API key（到 <https://data.bls.gov/registrationEngine/> 免費申請）。只需要 Python 3.9 以上，不用安裝其他套件。
@@ -146,7 +208,7 @@ python pipeline/build_data.py --api --out data/cpi.json
 python build_site.py
 ```
 
-測試資料流程（模擬每年 1、2 月權重表交接，不需要 API key）：
+測試資料流程（模擬每年 1、2 月權重表交接，以及排程開、留言、關閉 Issue；不需要 API key）：
 
 ```
 python -m unittest discover tests
