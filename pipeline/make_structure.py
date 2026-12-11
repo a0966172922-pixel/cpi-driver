@@ -15,7 +15,8 @@
   4. 上層底下只有一個有指數的子項時（其餘是 Unsampled 或沒有子項），不展開，直接把上層當最細項目，
      用上層自己的指數與權重（例如自有住宅設算租金 SEHC、個人照護服務 SEGC）。
      這樣上層權重已包含 Unsampled 的部分，和 BLS 公布的數字一致。
-  5. 沒有子項的節點是最細項目。
+  5. LEAF_FIX 列出的上層不展開，直接當最細項目（原因寫在 LEAF_FIX）。
+  6. 沒有子項的節點是最細項目。
 
 檢查（任一項不符就停下來）：
   - 每一年、每個上層的權重 = 子項（含沒有指數的項目）權重加總，誤差 0.02 以內；
@@ -41,6 +42,11 @@ PARENT_FIX = {
     "SEFF02": "SEFF",    # 其他生禽肉（含火雞）屬於禽肉；cu.item 把它放在和禽肉同一層
     "SAF116": "SAF",     # 酒類屬於食品與飲料；cu.item 把它放在食品底下
     "SEEE": "SAE21",     # 資訊科技硬體與服務屬於資訊與資訊處理；cu.item 把它放在和資訊處理同一層
+}
+# 不往下展開、直接當最細項目的上層（使用者 2026-12 決定）：item code → 原因
+LEAF_FIX = {
+    "SEHP": "家務維護服務：子項（家事服務、園藝與草坪維護、家用品修理…）常常同一個月 2 項以上同時缺指數，"
+            "上層本身也缺，各子項的反推數字沒有意義；上層本身照常由「家具家飾與家務」反推",
 }
 FOOD_ROOT = "SAF1"                          # 食品（含外食，不含酒類）
 ENERGY_ROOTS = ("SEHE", "SEHF", "SETB")     # 燃油及其他燃料、能源服務、車用燃料
@@ -95,6 +101,10 @@ def build(items_path, series_path):
         if k in kids:
             raise ValueError(f"{p} 只有一個有指數的子項 {k}，但 {k} 底下還有子項，需要先決定處理方式")
         del kids[p]
+    for p in LEAF_FIX:
+        if p not in kids:
+            raise ValueError(f"LEAF_FIX 的 {p} 已經沒有子項，請從 LEAF_FIX 移除")
+        del kids[p]
     tree_order = []
 
     def walk(c):
@@ -129,7 +139,7 @@ def build(items_path, series_path):
             no_zh.append(c)
         if leaf:
             node["type"] = prev.get("type")
-            if node["type"] not in ("c", "s") and c in single:      # 收合的上層沿用原本子項的分類
+            if node["type"] not in ("c", "s") and c in single:      # 收合的上層沿用原本子項的分類（LEAF_FIX 沿用舊結構檔的分類）
                 node["type"] = old.get(single[c], {}).get("type")
             if node["type"] not in ("c", "s"):
                 no_type.append(c)

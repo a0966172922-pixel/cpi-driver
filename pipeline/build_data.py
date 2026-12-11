@@ -7,6 +7,10 @@
   只查最新月份（1 次請求，排程判斷有沒有新資料用）：
       python pipeline/build_data.py --latest
 
+  排程用的兩個輸出檔（.github/workflows/update.yml 讀取後開 Issue）：
+      --issue-file  FILE  執行失敗、而且原因明確需要人處理時（例如缺 12 月權重表），寫入 Issue 的標題與內文
+      --notice-file FILE  照常更新、但需要人確認時（例如同層多項反推），寫入 Issue 的標題與內文
+
   開發用：把 API 抓到的原始數字存起來，之後重算不必再呼叫 API（檔案裡沒有 API key）：
       python pipeline/build_data.py --api --save-raw raw.json --out data/cpi.json
       python pipeline/build_data.py --from-raw raw.json --out data/cpi.json
@@ -23,15 +27,60 @@ from difflib import SequenceMatcher
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sources                                           # noqa: E402
 from tree import (CORE_GROUPS, TOL_FAIL, base_weights, check_totals, contributions, fill_missing,  # noqa: E402
-                  group_own_mom, load_structure, node_own_mom, weight_years)
+                  group_own_mom, load_structure, node_own_mom, substitution_alerts, weight_years)
 
 FIRST_MONTH = "2015-12"            # 2016 年權重的起點；網頁從 2016 年 1 月開始
 ROOT, CORE = "SA0", "SA0L1E"
 OFFICIAL = {"cpi": "SA0", "core": "SA0L1E", "food": "SAF1", "energy": "SA0E", "cg": "SACL1E", "cs": "SASLE"}
 NEW_GAP_LIMIT = 3.0                # 最新月份新出現缺值的項目，權重合計超過這個 % 就失敗（使用者 2026-12 決定）
+RI_URL = "https://www.bls.gov/cpi/tables/relative-importance/home.htm"
 RELEASE_DATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_dates.csv")
 OFFICIAL_EN = {"SA0L1E": "All items less food and energy", "SA0E": "Energy",
                "SACL1E": "Commodities less food and energy commodities", "SASLE": "Services less energy services"}
+
+
+class WeightsMissing(ValueError):
+    """缺少某年 12 月的相對重要性表：排程失敗，並開「需要更新 YYYY 年 12 月權重表」的 Issue。"""
+
+    def __init__(self, years):
+        self.years = years
+        y = years[-1]
+        super().__init__(f"缺少 {'、'.join(map(str, years))} 年 12 月的相對重要性表：請到 BLS 下載後執行 pipeline/make_weights.py，"
+                         f"產生 pipeline/weights/ri_{y}.csv 再 commit（步驟見 README「每年 2 月：更新相對重要性表」）")
+
+    def issue(self):
+        y = self.years[-1]
+        return {
+            "title": f"需要更新 {y} 年 12 月權重表",
+            "body": "\n".join([
+                f"BLS 已經發布 {y + 1} 年的 CPI，但 repository 裡還沒有 {y} 年 12 月的相對重要性表，所以這次沒有更新資料。",
+                "",
+                "請依下列步驟補上（BLS 網站會擋程式下載，需要用瀏覽器手動下載）：",
+                "",
+                f"1. 到 {RI_URL} ，下載 December {y} 的 XLSX。",
+                f"2. 檔名改成 `{y}.xlsx`，上傳到 repository 的 `bls_raw/` 資料夾。",
+                f"3. 在電腦上執行 `python pipeline/make_weights.py bls_raw/{y}.xlsx`，產生 `pipeline/weights/ri_{y}.csv`。",
+                "4. 如果程式停下來說有「不認得的項目名稱」，依 README 的說明處理。",
+                f"5. commit `pipeline/weights/ri_{y}.csv`。push 後排程會自動重跑；也可以到 Actions 手動執行。",
+                "",
+                "補上後這個 Issue 會在下一次成功更新時自動關閉。",
+            ]),
+        }
+
+
+def substitution_notice(alerts):
+    """同層多項反推的通知（照常更新，但開 Issue）。"""
+    if not alerts:
+        return None
+    names = "、".join(dict.fromkeys(a["zh"] for a in alerts))
+    lines = ["下列上層的子項反推可能沒有意義：同一個月 2 項以上子項同時反推，或上層本身是反推、底下又有子項反推。",
+             "這次資料照常更新。建議把這些上層列進 `pipeline/make_structure.py` 的 `LEAF_FIX`，改成最細項目、不再往下展開"
+             "（家務維護服務就是這樣處理的），重建結構檔後 commit。", ""]
+    for a in alerts:
+        ms = a["months"]
+        lines.append(f"- **{a['zh']}**（`{a['code']}`，{'未季調' if a['kind'] == 'nsa' else '季調'}）：{a['reason']}，"
+                     f"{len(ms)} 個月：{'、'.join(ms[:24])}{' …' if len(ms) > 24 else ''}")
+    return {"title": f"CPI 補值需要確認：{names}", "body": "\n".join(lines)}
 
 
 def series_list(struct):
@@ -115,8 +164,7 @@ def compute(raw, sa_method="implied"):
     need = list(range(int(FIRST_MONTH[:4]), int(last[:4])))
     lack = [y for y in need if y not in years]
     if lack:
-        raise ValueError(f"缺少 {lack} 年 12 月的相對重要性表：請到 BLS 下載後執行 pipeline/make_weights.py，"
-                         f"產生 pipeline/weights/ri_{lack[-1]}.csv 再 commit")
+        raise WeightsMissing(lack)
 
     rawn = {n["code"]: {"nsa": series(sources.NSA + n["code"], False),
                         "sa": series(sources.SA + n["code"], False) if n["sa"] else None} for n in struct}
@@ -142,7 +190,7 @@ def compute(raw, sa_method="implied"):
     d1, e1, w1 = check_totals(res, months, "CPI ")
     d2, e2, w2 = check_totals(resc, months, "核心 CPI ")
     report = {"months": months, "struct": struct, "filled": filled, "subst": subst, "W": W, "Wc": Wc,
-              "res": res, "resc": resc, "own": own, "ownc": ownc, "fallback": fallback, "diffs": {"cpi": d1, "core": d2}, "warnings": w1 + w2, "gap": gap,
+              "res": res, "resc": resc, "alerts": substitution_alerts(struct, subst, months), "own": own, "ownc": ownc, "fallback": fallback, "diffs": {"cpi": d1, "core": d2}, "warnings": w1 + w2, "gap": gap,
               "official": official, "requests": raw.get("requests"), "no_data": raw.get("no_data", [])}
     if e1 or e2:
         raise ValueError(f"各項貢獻加總和總指數變動的差異太大（年增率超過 {TOL_FAIL['yoy']}、月增率超過 {TOL_FAIL['mom']} 個百分點）：\n  "
@@ -153,10 +201,10 @@ def compute(raw, sa_method="implied"):
 def check_new_gaps(struct, rawn, months, years):
     """
     最新月份「上個月有、這個月沒有」的最細項目（未季調或季調），權重合計超過 NEW_GAP_LIMIT % 就失敗，
-    避免 BLS 資料異常時大量項目被上層補值而沒人發現。權重用最新月份使用的 12 月表（正規化成 100）。
+    避免 BLS 資料異常時大量項目被上層補值而沒人發現。權重用最新月份所屬年份使用的前一年 12 月表（正規化成 100）。
     """
     t = len(months) - 1
-    y = int(months[t][:4]) - (0 if months[t][5:] == "12" else 1)
+    y = int(months[t][:4]) - 1          # 這一年各月份權重的起點（12 月當月的表要等隔年 2 月才發布）
     W = base_weights(struct, [y])[y]
     lost = []
     for n in struct:
@@ -272,6 +320,11 @@ def make_data(rep):
     }
 
 
+def _write_json(path, obj):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     src = ap.add_mutually_exclusive_group(required=True)
@@ -280,6 +333,8 @@ def main():
     src.add_argument("--latest", action="store_true", help="只查最新月份（1 次請求）")
     ap.add_argument("--save-raw", metavar="RAW_JSON", help="開發用：把 API 原始數字存起來")
     ap.add_argument("--out")
+    ap.add_argument("--issue-file", help="排程用：失敗原因明確需要人處理時，寫入 Issue 標題與內文（JSON）")
+    ap.add_argument("--notice-file", help="排程用：照常更新但需要人確認時，寫入 Issue 標題與內文（JSON）")
     a = ap.parse_args()
     key = os.environ.get("BLS_API_KEY", "").strip()
     try:
@@ -298,6 +353,8 @@ def main():
                 raw = json.load(f)
         data, rep = compute(raw)
     except Exception as e:
+        if isinstance(e, WeightsMissing) and a.issue_file:
+            _write_json(a.issue_file, e.issue())
         # GitHub 的 Annotations 只顯示每則錯誤的第一行，所以每一行分開輸出
         msg = sources._scrub(str(e), key)
         for line in msg.splitlines():
@@ -309,6 +366,11 @@ def main():
         print(f"::warning::{w}")
     if len(rep["warnings"]) > 20:
         print(f"::warning::另有 {len(rep['warnings']) - 20} 個月份差異超過 0.005 個百分點")
+    notice = substitution_notice(rep["alerts"])
+    if notice:
+        print(f"::warning::{notice['title']}（照常更新）")
+        if a.notice_file:
+            _write_json(a.notice_file, notice)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))

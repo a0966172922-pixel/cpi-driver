@@ -302,6 +302,14 @@ h2 em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 15
 .tip p.warn { color: var(--ink-2); }
 .tip .sub-mark { color: var(--muted); font-weight: 400; }
 .row .num.na { color: var(--muted); }
+/* 手機：頁首標籤與切換按鈕可以換行，不讓頁面超出螢幕寬度 */
+.seg { flex-wrap: wrap; max-width: 100%; }
+.controls .ctl { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) {
+  .tag { white-space: normal; }
+  .seg button { padding: 5px 10px; }
+  .custom-range { flex-wrap: wrap; }
+}
 </style>
 
 <div class="wrap">
@@ -395,15 +403,15 @@ h2 em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 15
   <section class="notes">
     <div>
       <h3>計算方法</h3>
-      <p>權重用 BLS 每年 12 月的相對重要性表，依各項目未季調指數推算到每個月。年增率貢獻用未季調指數，跨 1 月換權重時分兩段計算；月增率貢獻用季調漲幅乘上月的季調權重，和 BLS 新聞稿的做法相同。貢獻度在 182 個最細項目上計算，上層是底下最細項目的加總，單位都是「對 CPI 總指數的百分點」。</p>
+      <p>權重用 BLS 每年 12 月的相對重要性表，依各項目未季調指數推算到每個月。年增率貢獻用未季調指數，跨 1 月換權重時分兩段計算；月增率貢獻用季調漲幅乘上月的季調權重，和 BLS 新聞稿的做法相同。貢獻度在 179 個最細項目上計算，上層是底下最細項目的加總，單位都是「對 CPI 總指數的百分點」。</p>
     </div>
     <div>
       <h3>季調差異與計算差異</h3>
-      <p>季調後的子項加總不會剛好等於上層，所以月增率在每一層都畫一塊灰色斜線的「季調差異」，讓柱子加總等於該層自己的季調月增率貢獻；沒有官方季調數字的上層，總計就是子項加總。年增率的各項加總和 BLS 官方年增率只差很小的「計算差異」（四捨五入與權重推算造成），只在提示框與列表顯示。</p>
+      <p>季調後的子項加總不會剛好等於上層，所以月增率在每一層都畫一塊灰色斜線的「季調差異」，讓柱子加總等於該層自己的季調月增率貢獻；沒有季調序列的子項會把季節波動帶進差額，所以有些層級的季調差異較大。沒有官方季調數字的上層，總計就是子項加總。年增率的各項加總和 BLS 官方年增率只差很小的「計算差異」（四捨五入與權重推算造成），只在提示框與列表顯示。</p>
     </div>
     <div>
       <h3>樹狀結構與特殊項目</h3>
-      <p>層級依 BLS 項目代碼表，最細到有指數的項目。BLS 表上沒有指數的「未抽樣」項目，權重按同層有指數項目的比例分配；上層只有一個有指數的子項時（自有住宅設算租金、個人照護服務），直接用上層自己的指數與權重。因為這樣分配，少數項目的權重和 BLS 公布的相對重要性略有不同。核心模式剔除食品與能源，被剔除部分子項的層級會改名，例如「住宅（排除家用能源）」。</p>
+      <p>層級依 BLS 項目代碼表，最細到有指數的項目。BLS 表上沒有指數的「未抽樣」項目，權重按同層有指數項目的比例分配；上層只有一個有指數的子項時（自有住宅設算租金、個人照護服務），直接用上層自己的指數與權重；家務維護服務的子項常常同時沒有指數，所以也不往下展開。因為這樣分配，少數項目的權重和 BLS 公布的相對重要性略有不同。核心模式剔除食品與能源，被剔除部分子項的層級會改名，例如「住宅（排除家用能源）」。</p>
     </div>
     <div>
       <h3>通用分類</h3>
@@ -947,7 +955,15 @@ const DATA = /*DATA*/null;
       const d = atRoot ? 2 : decFor([series[si].total]);
       out += `<circle cx="${cx(si)}" cy="${y(series[si].total)}" r="4.5" style="fill:var(--ink);stroke:var(--surface);pointer-events:none" stroke-width="2"/>`;
       const anchor = si > series.length - 3 ? "end" : si < 2 ? "start" : "middle";
-      out += `<text x="${cx(si)}" y="${Math.max(11, y(series[si].total) - 12)}" text-anchor="${anchor}" style="fill:var(--ink);font-weight:500;font-size:12px;pointer-events:none">${atRoot ? plain(series[si].total, 2) + "%" : signed(series[si].total, d)}</text>`;
+      // 標籤放在柱子外面：總計為正放在柱頂上方，為負放在柱底下方；放不下時換到另一邊
+      const sp = series[si];
+      let ps = 0, ng = 0;
+      sp.vals.forEach(v => v >= 0 ? ps += v : ng += v);
+      const yTop = y(Math.max(ps, sp.total, 0)) - 8, yBot = y(Math.min(ng, sp.total, 0)) + 16;
+      let ly = sp.total >= 0 ? yTop : yBot;
+      if (ly > m.t + ph - 2) ly = yTop;
+      if (ly < 11) ly = yBot <= m.t + ph - 2 ? yBot : 11;
+      out += `<text x="${cx(si)}" y="${ly}" text-anchor="${anchor}" style="fill:var(--ink);font-weight:500;font-size:12px;pointer-events:none;paint-order:stroke;stroke:var(--surface);stroke-width:3px">${atRoot ? plain(sp.total, 2) + "%" : signed(sp.total, d)}</text>`;
     }
     const every = band < 9 ? 12 : band < 16 ? 6 : band < 28 ? 3 : 1;
     series.forEach((p, i) => {
@@ -988,7 +1004,7 @@ const DATA = /*DATA*/null;
       const meta = segMeta.find(s => String(s.key) === on);
       const notes = [];
       if (levelNoOwn) notes.push("此層沒有官方季調數字，總計為子項加總");
-      if (meta && meta.hatch) notes.push("季調差異：季調後的子項加總和這一層自己的季調月增率貢獻的差額");
+      if (meta && meta.hatch) notes.push("季調差異：季調後的子項加總和這一層自己的季調月增率貢獻的差額。沒有季調序列的子項會把季節波動帶進差額，所以有些層級的季調差異較大。");
       else if (meta) notes.push(meta.drill ? "點一下展開這一項" : meta.key === "other" ? "「其他」是被隱藏項目的合計，點圖例可以重新顯示" : "這是最細項目");
       else notes.push("點一下切換到這個月");
       html = `<h3><span>${monthLabel(p.t)}</span><b>${head}</b></h3>${rows}${resid}${notes.map((n, k) => `<p${k === 0 && levelNoOwn ? ' class="warn"' : ""}>${esc(n)}</p>`).join("")}`;
@@ -1045,7 +1061,7 @@ const DATA = /*DATA*/null;
     let foot = "";
     if (snap.gap) foot += `<div class="row resid" role="row"><span class="name" role="cell"><span>${esc(snap.gap)}</span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span role="cell"></span><span class="num" role="cell"></span></div>`;
     if (state.mode === "mom" && !snap.noOwn) {
-      foot += `<div class="row resid" role="row"><span class="name" role="cell"><i class="hatch"></i><span>季調差異<small>季調後的子項加總和${snap.isRoot ? "總指數" : "這一層"}季調月增率貢獻的差額</small></span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span class="bar" role="cell" aria-hidden="true">${barOf(snap.sadiff, null, "hatch")}</span><span class="num dim" role="cell">${ok(snap.sadiff) ? signed(snap.sadiff, d) : "—"}</span></div>`;
+      foot += `<div class="row resid" role="row"><span class="name" role="cell"><i class="hatch"></i><span>季調差異<small>季調後的子項加總和${snap.isRoot ? "總指數" : "這一層"}季調月增率貢獻的差額；沒有季調序列的子項會把季節波動帶進差額</small></span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span class="bar" role="cell" aria-hidden="true">${barOf(snap.sadiff, null, "hatch")}</span><span class="num dim" role="cell">${ok(snap.sadiff) ? signed(snap.sadiff, d) : "—"}</span></div>`;
     }
     if (state.mode === "yoy" && snap.isRoot) {
       foot += `<div class="row resid" role="row"><span class="name" role="cell"><i class="ring"></i><span>計算差異<small>BLS 官方年增率與各項貢獻加總的差異</small></span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span role="cell"></span><span class="num dim" role="cell">${ok(snap.resid) ? signed(snap.resid, d) : "—"}</span></div>`;

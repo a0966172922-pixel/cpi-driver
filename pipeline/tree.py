@@ -200,6 +200,32 @@ def fill_missing(struct, raw, months, years, sa_method="implied"):
     return filled, subst, fallback
 
 
+def substitution_alerts(struct, subst, months):
+    """
+    反推可能沒有意義的情況（使用者 2026-12 決定：照常更新，但開 Issue 通知）：
+      - 同一個上層底下，同一個月有 2 項以上子項同時反推（這幾項只能用同一個 R，個別數字沒有意義）；
+      - 上層本身是反推，底下又有子項反推。
+    未季調、季調分開看。回傳 [{"code", "zh", "kind", "reason", "months"}]，沒有就是空的。
+    處理方式：把這個上層列進 make_structure.py 的 LEAF_FIX，不再往下展開（例如家務維護服務）。
+    """
+    by = {n["code"]: n for n in struct}
+    kids = children_map(struct)
+    out = []
+    for P, ks in kids.items():
+        for kind in ("nsa", "sa"):
+            multi, both = [], []
+            for t in range(len(months)):
+                hit = [k for k in ks if t in subst[k][kind]]
+                if len(hit) >= 2:
+                    multi.append(months[t])
+                if hit and t in subst[P][kind]:
+                    both.append(months[t])
+            for reason, ms in (("同一個月 2 項以上子項同時反推", multi), ("上層本身是反推，底下又有子項反推", both)):
+                if ms:
+                    out.append({"code": P, "zh": by[P]["zh"], "kind": kind, "reason": reason, "months": ms})
+    return out
+
+
 def base_weights(struct, years, core=False):
     """各年 12 月表 → 最細項目權重（含分配的 Unsampled），正規化成合計 100。core=True 只取核心項目。"""
     out = {}
@@ -252,7 +278,7 @@ def contributions(W, nsa, sa, tot_nsa, tot_sa, months):
     回傳 dict：
       w       當月權重 w_i(t)（未季調推算）
       wsa     季調權重 w_i(t) × [SA_i(t) ÷ NSA_i(t)] ÷ [SA_總(t) ÷ NSA_總(t)]（和 BLS 新聞稿 Table 6 一致）
-      mom     月增率貢獻（季調漲幅 × 上月季調權重；沒有季調序列的項目用未季調漲幅與未季調權重）
+      mom     月增率貢獻（季調漲幅 × 上月季調權重；沒有季調序列的項目用未季調漲幅 × 季調權重，項目自己的 SA ÷ NSA 比值當 1）
       mom_nsa 月增率貢獻（未季調漲幅 × 上月未季調權重；驗證用）
       yoy     年增率貢獻（未季調，跨 1 月分兩段）
       total   {"mom": 總指數季調月增率, "mom_nsa": 未季調月增率, "yoy": 未季調年增率}
