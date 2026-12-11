@@ -1,0 +1,2433 @@
+<title>CPI Driver</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* 版面：統計發布稿 — 頁首、控制列、頭條數字與目前展開的節點、逐月堆疊貢獻圖與麵包屑、細項貢獻表（沿用 PCE Driver） */
+:root {
+  --bg: #eef1f4;
+  --surface: #fbfcfd;
+  --ink: #121820;
+  --ink-2: #465061;
+  --muted: #747d8c;
+  --rule: #dfe3e9;
+  --axis: #c3cad3;
+  --sel: #e6ebf1;
+  --chip: #e7ebf0;
+  --hover: #f0f3f6;
+  /* 公司 9 色；深色模式只把對比不足的 4 色稍微調亮 */
+  --s1: #156082; --s2: #E97132; --s3: #196B24; --s4: #0F9ED5; --s5: #A02B93;
+  --s6: #4EA72E; --s7: #00897B; --s8: #FF8080; --s9: #C8102E;
+  --other: #9aa2ae;
+  --f-display: "IBM Plex Sans Condensed", "Noto Sans TC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-body: "Noto Sans TC", system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --f-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1114; --surface: #161a1f; --ink: #edf0f3; --ink-2: #b6bfca; --muted: #858e9c;
+    --rule: #252b32; --axis: #3a424c; --sel: #20262e; --chip: #20262e; --hover: #1b2026;
+    --s1: #2B7194; --s2: #E97132; --s3: #2B7A33; --s4: #0F9ED5; --s5: #AD39A0;
+    --s6: #4EA72E; --s7: #00897B; --s8: #FF8080; --s9: #CF1D34; --other: #5d6673;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1114; --surface: #161a1f; --ink: #edf0f3; --ink-2: #b6bfca; --muted: #858e9c;
+  --rule: #252b32; --axis: #3a424c; --sel: #20262e; --chip: #20262e; --hover: #1b2026;
+  --s1: #2B7194; --s2: #E97132; --s3: #2B7A33; --s4: #0F9ED5; --s5: #AD39A0;
+  --s6: #4EA72E; --s7: #00897B; --s8: #FF8080; --s9: #CF1D34; --other: #5d6673;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 15px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 18px; }
+
+/* Masthead */
+.masthead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.eyebrow { font-size: 12px; letter-spacing: 0.12em; color: var(--muted); margin: 0 0 2px; }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(34px, 6vw, 48px); line-height: 1; margin: 0; letter-spacing: -0.01em; }
+h1 span { font-weight: 500; color: var(--ink-2); }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+
+/* Control rail */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.custom-range { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.custom-range select { font: inherit; font-size: 13.5px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ctl-label { font-size: 12px; color: var(--muted); letter-spacing: 0.06em; }
+.seg { display: inline-flex; background: var(--chip); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg button {
+  font: inherit; font-size: 13.5px; border: 0; background: transparent; color: var(--ink-2);
+  padding: 5px 12px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); background: var(--surface); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 500; }
+button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+
+/* Reading */
+.reading { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr); gap: 18px 36px; align-items: end; }
+.stepper { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.stepper button { font: inherit; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 16px; line-height: 1; }
+.stepper button:disabled { opacity: 0.35; cursor: default; }
+.stepper select { font: inherit; font-size: 14px; font-weight: 500; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.hero-label { font-size: 14px; color: var(--ink-2); margin: 0; }
+.hero { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.hero-num { font-family: var(--f-display); font-weight: 600; font-size: clamp(52px, 9vw, 72px); line-height: 1; letter-spacing: -0.02em; }
+.hero-num small { font-size: 0.45em; font-weight: 500; color: var(--ink-2); margin-left: 2px; }
+.delta { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.delta b { font-family: var(--f-data); font-weight: 500; color: var(--ink); }
+
+.focus { border-left: 1px solid var(--rule); padding-left: 24px; min-width: 0; }
+.focus-label { font-size: 12px; color: var(--muted); letter-spacing: 0.08em; margin: 0; }
+.focus-name { font-family: var(--f-display); font-size: 22px; font-weight: 600; margin: 0 0 10px; line-height: 1.25; text-wrap: balance; }
+.focus-name small { display: block; font-family: var(--f-body); font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 10px; }
+.stat span { display: block; font-size: 12px; color: var(--muted); }
+.stat b { font-family: var(--f-data); font-size: 20px; font-weight: 500; }
+.stat small { font-size: 12px; color: var(--ink-2); margin-left: 3px; }
+.story { margin: 0; font-size: 14.5px; color: var(--ink-2); max-width: 62ch; }
+.story b { color: var(--ink); font-weight: 700; }
+
+/* Panels */
+.panel { background: var(--surface); border-radius: 12px; padding: 18px 20px 16px; box-shadow: 0 0 0 1px var(--rule); min-width: 0; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 13px; margin-bottom: 8px; }
+.crumbs button {
+  font: inherit; border: 0; background: transparent; color: var(--ink-2); padding: 2px 6px; border-radius: 6px; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px;
+}
+.crumbs button:hover { color: var(--ink); background: var(--chip); }
+.crumbs .sep { color: var(--muted); }
+.crumbs .here { color: var(--ink); font-weight: 700; padding: 2px 6px; }
+.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; margin-bottom: 10px; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 19px; margin: 0; text-wrap: balance; }
+h2 em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 15px; margin-left: 6px; }
+.hint { font-size: 12.5px; color: var(--muted); margin: 0; }
+.head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dl-btn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.dl-btn:hover { border-color: var(--axis); background: var(--chip); }
+.dl-btn:disabled { opacity: 0.6; cursor: progress; }
+.dl-btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.dl-btn.primary:hover { background: var(--ink-2); border-color: var(--ink-2); }
+.dl-btn[aria-expanded="true"] { background: var(--chip); }
+.custom-panel { display: grid; gap: 12px; }
+.cp-head { display: grid; gap: 4px; }
+.cp-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 22px; align-items: start; }
+.cp-tree-wrap { display: grid; gap: 8px; min-width: 0; }
+.cp-tree-wrap input[type="search"] { font: inherit; font-size: 13.5px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); min-width: 0; }
+.cp-tree { max-height: 340px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 8px; padding: 6px 8px; display: grid; gap: 1px; }
+.cp-node { display: flex; align-items: center; gap: 4px; font-size: 13.5px; min-width: 0; }
+.cp-node label { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.cp-node label:hover { background: var(--hover); }
+.cp-node label span { overflow-wrap: anywhere; }
+.cp-node small { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.cp-node label.blocked { cursor: not-allowed; color: var(--muted); }
+.cp-tog { font: inherit; width: 22px; height: 22px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; border-radius: 4px; flex: none; padding: 0; }
+.cp-tog:hover { background: var(--chip); }
+.cp-tog-sp { width: 22px; flex: none; }
+.cp-group { font-size: 12px; color: var(--muted); padding: 8px 4px 2px; margin-top: 4px; border-top: 1px solid var(--rule); }
+.cp-side { display: grid; gap: 10px; min-width: 0; }
+.cp-count { margin: 0; font-size: 12.5px; color: var(--muted); }
+.cp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cp-list li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13.5px; }
+.cp-list li i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+.cp-list small { color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+.cp-btns { display: inline-flex; gap: 2px; }
+.cp-btns button { font: inherit; font-size: 13px; width: 26px; height: 26px; padding: 0; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 6px; cursor: pointer; }
+.cp-btns button:disabled { opacity: 0.35; cursor: default; }
+.cp-list li.empty { display: block; }
+.cp-empty { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+.cp-only { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+.cp-only input { margin-top: 3px; }
+@media (max-width: 760px) { .cp-body { grid-template-columns: minmax(0, 1fr); } }
+/* 漲幅走勢：每個指標的折線／柱狀切換、漲幅表 */
+.gp-tools { display: inline-flex; align-items: center; gap: 6px; }
+.gp-type { display: inline-flex; background: var(--chip); border-radius: 6px; padding: 2px; gap: 2px; }
+.gp-type button { font: inherit; font-size: 12px; border: 0; background: transparent; color: var(--ink-2); padding: 2px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.gp-type button:hover { color: var(--ink); background: var(--surface); }
+.gp-type button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.cp-list li i.gp-line { height: 3px; border-radius: 2px; }
+.legend .gp-key-line { width: 16px; height: 3px; border-radius: 2px; }
+.grow-row { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(64px, 96px)); gap: 12px; align-items: center; padding: 7px 6px; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.grow-row.head { font-size: 12px; color: var(--muted); letter-spacing: 0.04em; padding-top: 0; }
+@media (max-width: 600px) { .grow-row { grid-template-columns: minmax(0, 1fr) repeat(4, 48px); gap: 6px; font-size: 13px; } .grow-row .num { font-size: 12px; } .grow-row .name small .en { display: none; } }
+.export-panel { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
+.ex-head { display: grid; gap: 2px; }
+.ex-head h3 { font-family: var(--f-display); font-size: 16px; font-weight: 600; margin: 0; }
+.ex-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px 22px; align-items: start; }
+.ex-preview { display: grid; gap: 6px; min-width: 0; }
+.ex-preview img { width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--rule); background: #FFFFFF; }
+.ex-form { display: grid; gap: 10px; min-width: 0; }
+.ex-field { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
+.ex-field select { font: inherit; font-size: 13.5px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ex-warn { margin: 0; font-size: 13px; color: var(--ink); background: var(--chip); border-radius: 8px; padding: 6px 10px; }
+.ex-label { margin: 0; font-size: 12px; color: var(--muted); }
+.ex-items { display: grid; gap: 6px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+.ex-row { display: grid; grid-template-columns: 18px 28px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ex-row input[type="color"] { width: 28px; height: 24px; padding: 2px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.ex-row input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.ex-row input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.ex-row input[type="color"]::-moz-color-swatch { border: 0; border-radius: 3px; }
+.ex-row input[type="color"]:disabled { opacity: 0.45; cursor: default; }
+.ex-row i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+.ex-row i.line-key { height: 2px; border-radius: 1px; background: var(--ink); }
+.ex-row input[type="text"] { font: inherit; font-size: 13.5px; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ex-row input[type="text"]:disabled { opacity: 0.5; }
+.ex-row.off i { opacity: 0.45; }
+.ex-spacer { width: 18px; }
+.ex-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 下載設定：尺寸、圖例位置切換（不用 .seg，避免和頁面上方的檢視切換混在一起）、字體、Y 軸範圍、色票 */
+.ex-form { position: relative; }
+.ex-seg { display: inline-flex; flex-wrap: wrap; background: var(--chip); border-radius: 8px; padding: 2px; gap: 2px; }
+.ex-seg button { font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--ink-2); padding: 4px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.ex-seg button:hover { color: var(--ink); background: var(--surface); }
+.ex-seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 500; }
+.ex-fonts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.ex-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13.5px; color: var(--ink-2); }
+.ex-range input[type="number"] { font: inherit; font-size: 13.5px; width: 92px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ex-range .dl-btn { padding: 3px 10px; }
+.ex-row button.ex-color { width: 28px; height: 24px; padding: 0; border: 1px solid var(--muted); border-radius: 6px; cursor: pointer; box-shadow: inset 0 0 0 2px var(--surface); }
+.ex-row button.ex-color:disabled { opacity: 0.45; cursor: default; }
+.ex-palette { position: absolute; z-index: 60; display: grid; grid-template-columns: repeat(6, 28px); gap: 6px; padding: 10px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); }
+.ex-palette .ex-sw { width: 28px; height: 28px; padding: 0; border: 1px solid var(--muted); border-radius: 6px; cursor: pointer; }
+.ex-palette .ex-sw[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ex-palette .ex-sw-reset { grid-column: 1 / -1; font-size: 12.5px; padding: 3px 10px; }
+@media (max-width: 760px) { .ex-body { grid-template-columns: minmax(0, 1fr); } }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.legend .line-key { width: 16px; height: 2px; border-radius: 1px; background: var(--ink); }
+.legend .lg, .legend .lg-static { font: inherit; display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--ink-2); padding: 2px 5px; margin: -2px -5px; border-radius: 6px; }
+.legend .lg { cursor: pointer; }
+.legend .lg:hover { background: var(--chip); color: var(--ink); }
+.legend .lg[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
+.legend .lg-reset { font: inherit; font-size: 12.5px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 1px 10px; cursor: pointer; }
+.legend .lg-reset:hover { border-color: var(--axis); }
+
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; outline: none; }
+.chart text { font-family: var(--f-data); font-size: 11px; fill: var(--muted); }
+.chart .yr { fill: var(--ink-2); font-weight: 500; }
+.chart .seg.drill { cursor: pointer; }
+.chart .seg.drill:hover { opacity: 0.82; }
+.tip {
+  position: absolute; pointer-events: none; min-width: 230px; max-width: 320px; background: var(--surface); color: var(--ink);
+  border-radius: 10px; box-shadow: 0 0 0 1px var(--rule), 0 8px 24px rgba(10, 20, 30, 0.14);
+  padding: 10px 12px; font-size: 12.5px; z-index: 2;
+}
+.tip h3 { margin: 0 0 6px; font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; gap: 12px; }
+.tip h3 b { font-family: var(--f-data); font-weight: 500; }
+.tip div { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 2px 0; color: var(--ink-2); }
+.tip div.on { color: var(--ink); font-weight: 700; }
+.tip div i { width: 10px; height: 10px; border-radius: 3px; }
+.tip div i.ring { box-shadow: inset 0 0 0 1px var(--axis); }
+.tip div b { font-family: var(--f-data); font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tip p { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; }
+
+/* Driver ledger */
+.ledger { display: grid; }
+.row {
+  display: grid; grid-template-columns: minmax(0, 1.7fr) 84px 76px minmax(110px, 1.8fr) 78px;
+  gap: 12px; align-items: center; padding: 7px 6px; border-bottom: 1px solid var(--rule); font-size: 14px;
+  border-radius: 6px;
+}
+.row.head { font-size: 12px; color: var(--muted); letter-spacing: 0.04em; padding-top: 0; }
+.row.head .num { text-align: right; }
+.row.drillable { cursor: pointer; }
+.row.drillable:hover { background: var(--hover); }
+.row.total { border-bottom: 0; border-top: 1px solid var(--axis); font-weight: 700; border-radius: 0; }
+.row.resid { color: var(--ink-2); }
+.row.muted { opacity: 0.5; }
+.name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.name i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.name i.ring { box-shadow: inset 0 0 0 1px var(--axis); }
+.name > span { overflow-wrap: anywhere; min-width: 0; }
+.name small { color: var(--muted); font-size: 11.5px; display: block; line-height: 1.35; font-weight: 400; }
+.chev { flex: none; margin-left: auto; color: var(--muted); font-family: var(--f-data); font-size: 16px; padding-left: 6px; }
+.row.drillable:hover .chev { color: var(--ink); }
+.num { font-family: var(--f-data); font-variant-numeric: tabular-nums; text-align: right; font-size: 13.5px; }
+.num.dim { color: var(--ink-2); }
+.bar { position: relative; height: 14px; }
+.bar::before { content: ""; position: absolute; left: 50%; top: -6px; bottom: -6px; width: 1px; background: var(--axis); }
+.bar i { position: absolute; top: 1px; height: 12px; }
+.bar i.pos { border-radius: 0 4px 4px 0; }
+.bar i.neg { border-radius: 4px 0 0 4px; }
+.sortbar { display: flex; align-items: center; gap: 8px; }
+
+/* Notes */
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 28px; font-size: 13.5px; color: var(--ink-2); }
+.notes h3 { font-family: var(--f-display); font-size: 15px; font-weight: 600; color: var(--ink); margin: 0 0 4px; }
+.notes p, .notes ol { margin: 0; max-width: 62ch; }
+.notes ol { padding-left: 1.2em; }
+.notes code { font-family: var(--f-data); font-size: 12.5px; background: var(--chip); padding: 1px 5px; border-radius: 4px; }
+
+@media (max-width: 820px) {
+  .reading { grid-template-columns: minmax(0, 1fr); }
+  .focus { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 14px; }
+}
+@media (max-width: 600px) {
+  body { padding-block: 18px 36px; }
+  .panel { padding: 14px 12px 12px; }
+  .row { grid-template-columns: minmax(0, 1.5fr) minmax(64px, 1.1fr) 66px; gap: 8px; }
+  .row .c-w, .row .c-chg { display: none; }
+  .row .name small .en { display: none; }
+  .controls { gap: 10px 14px; }
+  .ctl-label { display: none; }
+  .stat b { font-size: 17px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar i { transition: left 220ms ease, width 220ms ease; }
+}
+</style>
+<style>
+/* CPI 版新增：季調差異斜線、補值標示、空月份說明 */
+.hatch { background: repeating-linear-gradient(135deg, var(--other) 0 2px, transparent 2px 4.5px) !important; box-shadow: inset 0 0 0 1px var(--other); }
+.flag { display: inline-block; font-size: 11px; line-height: 1.5; padding: 0 6px; border-radius: 999px; background: var(--chip); color: var(--ink-2); margin-left: 4px; white-space: nowrap; }
+.flag.sub { background: transparent; box-shadow: inset 0 0 0 1px var(--axis); }
+.gapnote { margin: 6px 0 0; font-size: 13.5px; color: var(--ink-2); background: var(--chip); border-radius: 8px; padding: 6px 10px; }
+.hero-num.na { color: var(--muted); font-size: clamp(36px, 6vw, 48px); }
+.seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+.seg button:disabled:hover { background: transparent; color: var(--ink-2); }
+.tip p.warn { color: var(--ink-2); }
+.tip .sub-mark { color: var(--muted); font-weight: 400; }
+.row .num.na { color: var(--muted); }
+/* 手機：頁首標籤與切換按鈕可以換行，不讓頁面超出螢幕寬度 */
+.seg { flex-wrap: wrap; max-width: 100%; }
+.controls .ctl { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) {
+  .tag { white-space: normal; }
+  .seg button { padding: 5px 10px; }
+  .custom-range { flex-wrap: wrap; }
+}
+</style>
+
+<div class="wrap">
+  <header class="masthead">
+    <div>
+      <p class="eyebrow">美國 CPI 物價 · 細項貢獻度拆解</p>
+      <h1>CPI Driver <span>原型</span></h1>
+    </div>
+    <div class="meta">
+      <span class="tag" id="vintage"></span>
+      <span class="tag">BLS CPI-U · 美國城市平均 · 月資料</span>
+      <span class="tag" id="next-release" hidden></span>
+    </div>
+  </header>
+
+  <nav class="controls" aria-label="檢視設定">
+    <div class="ctl"><span class="ctl-label">指數</span>
+      <div class="seg" data-key="index">
+        <button type="button" id="ix-cpi" data-v="cpi">CPI</button>
+        <button type="button" id="ix-core" data-v="core">核心 CPI</button>
+        <button type="button" id="ix-general" data-v="general">通用分類</button>
+        <button type="button" id="ix-custom" data-v="custom">自訂</button>
+        <button type="button" id="ix-growth" data-v="growth">漲幅走勢</button>
+      </div></div>
+    <div class="ctl"><span class="ctl-label">變動</span>
+      <div class="seg" data-key="mode">
+        <button type="button" id="md-yoy" data-v="yoy">年增率</button>
+        <button type="button" id="md-mom" data-v="mom">月增率</button>
+      </div></div>
+    <div class="ctl"><span class="ctl-label">期間</span>
+      <div class="seg" data-key="range">
+        <button type="button" id="rg-12" data-v="12">12 個月</button>
+        <button type="button" id="rg-24" data-v="24">24 個月</button>
+        <button type="button" id="rg-all" data-v="all">全部</button>
+        <button type="button" id="rg-custom" data-v="custom">自訂</button>
+      </div>
+      <span class="custom-range" id="custom-range" hidden>
+        <select id="from" aria-label="起始月份"></select>
+        <span>至</span>
+        <select id="to" aria-label="結束月份"></select>
+      </span></div>
+  </nav>
+
+  <section class="panel custom-panel" id="custom-panel" hidden aria-label="自訂組合">
+    <div class="cp-head">
+      <h2>自訂組合</h2>
+      <p class="hint">勾選想看的項目（最多 9 項），柱子依右邊清單的順序由下往上疊。選了某一項之後，它的上層和下層會暫時不能選，內容重疊的通用分類也不能同時選，避免重複計算。以整體 CPI 為基準，沒選到的項目併入灰色「其他」。</p>
+    </div>
+    <div class="cp-body">
+      <div class="cp-tree-wrap">
+        <input type="search" id="cp-search" placeholder="搜尋項目（中文、英文或 BLS 代碼）" aria-label="搜尋項目">
+        <div class="cp-tree" id="cp-tree" role="tree" aria-label="BLS 項目"></div>
+      </div>
+      <div class="cp-side">
+        <p class="cp-count" id="cp-count"></p>
+        <ol class="cp-list" id="cp-list"></ol>
+        <label class="cp-only" for="cp-only"><input type="checkbox" id="cp-only"> <span>只看所選項目：不畫「其他」與季調差異，總計線改為所選項目合計</span></label>
+        <div><button type="button" class="dl-btn" id="cp-clear">清除全部</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel custom-panel" id="growth-panel" hidden aria-label="漲幅走勢">
+    <div class="cp-head">
+      <h2>漲幅走勢</h2>
+      <p class="hint">勾選想看的指標（最多 4 個），畫出各指標自己的漲幅；可以同時選上下層，例如 CPI 和核心 CPI。每個指標可以選折線或柱狀。年增率、月增率依上方「變動」切換：年增率用未季調指數，月增率與年化用季調指數（沒有季調序列的項目月增率用未季調，會標示「未季調」）。所有數字都由 BLS 官方指數計算。</p>
+    </div>
+    <div class="cp-body">
+      <div class="cp-tree-wrap">
+        <input type="search" id="gp-search" placeholder="搜尋指標（中文、英文或 BLS 代碼）" aria-label="搜尋指標">
+        <div class="cp-tree" id="gp-tree" role="tree" aria-label="可選的指標"></div>
+      </div>
+      <div class="cp-side">
+        <p class="cp-count" id="gp-count"></p>
+        <ol class="cp-list" id="gp-list"></ol>
+        <div><button type="button" class="dl-btn" id="gp-clear">清除全部</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="reading" aria-live="polite">
+    <div>
+      <div class="stepper">
+        <button type="button" id="prev" aria-label="上一個月">‹</button>
+        <select id="month" aria-label="選擇月份"></select>
+        <button type="button" id="next" aria-label="下一個月">›</button>
+      </div>
+      <p class="hero-label" id="hero-label"></p>
+      <div class="hero">
+        <div class="hero-num" id="hero-num">–</div>
+        <div class="delta" id="hero-delta"></div>
+      </div>
+      <p class="gapnote" id="hero-gap" hidden></p>
+    </div>
+    <div class="focus">
+      <p class="focus-label" id="focus-label">目前展開</p>
+      <h2 class="focus-name" id="focus-name"></h2>
+      <div class="stats" id="stats"></div>
+      <p class="story" id="story"></p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <nav class="crumbs" id="crumbs" aria-label="展開路徑"></nav>
+    <div class="panel-head">
+      <h2 id="chart-title"></h2>
+      <div class="head-tools">
+        <p class="hint" id="chart-hint"></p>
+        <button type="button" class="dl-btn" id="download" aria-controls="export-panel" aria-expanded="false" title="設定圖例文字與字體大小後下載 PNG（8.5 × 5.2 公分、300 dpi）">下載圖表</button>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="chart" id="chart"><div class="tip" id="tip" hidden></div></div>
+    <div class="export-panel" id="export-panel" hidden>
+      <div class="ex-head">
+        <h3>下載設定</h3>
+        <p class="hint">這裡的設定只用在下載的圖片，網站上的名稱與顏色不會變。尺寸、字體、圖例位置、名稱與顏色會記在這台電腦的瀏覽器裡；顏色依位置記住，例如第 1 色改了，所有圖的第 1 色都會換。Y 軸範圍與 X 軸間隔在重新整理網頁後恢復自動。季調差異預設是灰色斜線，可以改色但不能隱藏（隱藏後柱子不會加總成總計線）。</p>
+      </div>
+      <div class="ex-body">
+        <div class="ex-preview">
+          <img id="ex-img" alt="下載圖片預覽">
+          <p class="hint" id="ex-size"></p>
+        </div>
+        <div class="ex-form">
+          <div class="ex-field"><span>尺寸</span>
+            <div class="ex-seg" id="ex-preset" role="group" aria-label="圖片尺寸"></div>
+          </div>
+          <div class="ex-fonts">
+            <label class="ex-field" for="ex-font">圖例字體
+              <select id="ex-font">
+              <option value="auto">自動</option>
+              <option value="6">6 點</option>
+              <option value="7">7 點</option>
+              <option value="8">8 點</option>
+              <option value="9">9 點</option>
+              <option value="10">10 點</option>
+              <option value="11">11 點</option>
+              <option value="12">12 點</option>
+              <option value="14">14 點</option>
+              </select>
+            </label>
+            <label class="ex-field" for="ex-font-y">Y 軸字體
+              <select id="ex-font-y">
+              <option value="auto">自動</option>
+              <option value="6">6 點</option>
+              <option value="7">7 點</option>
+              <option value="8">8 點</option>
+              <option value="9">9 點</option>
+              <option value="10">10 點</option>
+              <option value="11">11 點</option>
+              <option value="12">12 點</option>
+              <option value="14">14 點</option>
+              </select>
+            </label>
+            <label class="ex-field" for="ex-font-x">X 軸字體
+              <select id="ex-font-x">
+              <option value="auto">自動</option>
+              <option value="6">6 點</option>
+              <option value="7">7 點</option>
+              <option value="8">8 點</option>
+              <option value="9">9 點</option>
+              <option value="10">10 點</option>
+              <option value="11">11 點</option>
+              <option value="12">12 點</option>
+              <option value="14">14 點</option>
+              </select>
+            </label>
+          </div>
+          <div class="ex-field"><span>圖例位置</span>
+            <div class="ex-seg" id="ex-legend-align" role="group" aria-label="圖例位置">
+              <button type="button" id="ex-la-left" data-align="left">靠左</button>
+              <button type="button" id="ex-la-center" data-align="center">置中</button>
+            </div>
+          </div>
+          <div class="ex-range"><span>Y 軸範圍</span>
+            <input type="number" id="ex-ymin" step="any" placeholder="自動" aria-label="Y 軸下限">
+            <span>至</span>
+            <input type="number" id="ex-ymax" step="any" placeholder="自動" aria-label="Y 軸上限">
+            <button type="button" class="dl-btn" id="ex-yauto">自動</button>
+          </div>
+          <p class="hint" id="ex-yhint"></p>
+          <label class="ex-field" for="ex-xstep">X 軸間隔
+            <select id="ex-xstep">
+              <option value="auto">自動</option>
+              <option value="1">每 1 個月</option>
+              <option value="2">每 2 個月</option>
+              <option value="3">每 3 個月</option>
+              <option value="4">每 4 個月</option>
+              <option value="5">每 5 個月</option>
+              <option value="6">每 6 個月</option>
+              <option value="7">每 7 個月</option>
+              <option value="8">每 8 個月</option>
+              <option value="9">每 9 個月</option>
+              <option value="10">每 10 個月</option>
+              <option value="11">每 11 個月</option>
+              <option value="12">每 12 個月</option>
+            </select>
+          </label>
+          <p class="ex-warn" id="ex-warn" hidden></p>
+          <p class="ex-label">圖例（勾選＝顯示；色塊＝點一下從預設色票選顏色；文字框＝下載圖上的名稱）</p>
+          <div class="ex-items" id="ex-items"></div>
+          <div class="ex-palette" id="ex-palette" role="dialog" aria-label="選擇顏色" hidden></div>
+          <div class="ex-actions">
+            <button type="button" class="dl-btn primary" id="ex-download">下載 PNG</button>
+            <button type="button" class="dl-btn" id="ex-reset">還原預設名稱</button>
+            <button type="button" class="dl-btn" id="ex-reset-colors">還原預設顏色</button>
+            <button type="button" class="dl-btn" id="ex-close">關閉</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2 id="ledger-title"></h2>
+      <div class="sortbar" id="sortbar"><span class="ctl-label">排序</span>
+        <div class="seg" data-key="sort">
+          <button type="button" id="st-contrib" data-v="contrib">依貢獻</button>
+          <button type="button" id="st-table" data-v="table">依 BLS 項目順序</button>
+        </div></div>
+    </div>
+    <div class="ledger" id="ledger" role="table" aria-label="細項貢獻表"></div>
+  </section>
+
+  <section class="notes">
+    <div>
+      <h3>計算方法</h3>
+      <p>權重用 BLS 每年 12 月的相對重要性表，依各項目未季調指數推算到每個月。年增率貢獻用未季調指數，跨 1 月換權重時分兩段計算；月增率貢獻用季調漲幅乘上月的季調權重，和 BLS 新聞稿的做法相同。貢獻度在 179 個最細項目上計算，上層是底下最細項目的加總，單位都是「對 CPI 總指數的百分點」。</p>
+    </div>
+    <div>
+      <h3>季調差異與計算差異</h3>
+      <p>季調後的子項加總不會剛好等於上層，所以月增率在每一層都畫一塊灰色斜線的「季調差異」，讓柱子加總等於該層自己的季調月增率貢獻；沒有季調序列的子項會把季節波動帶進差額，所以有些層級的季調差異較大。沒有官方季調數字的上層，總計就是子項加總。年增率的各項加總和 BLS 官方年增率只差很小的「計算差異」（四捨五入與權重推算造成），只在提示框與列表顯示。</p>
+    </div>
+    <div>
+      <h3>樹狀結構與特殊項目</h3>
+      <p>層級依 BLS 項目代碼表，最細到有指數的項目。BLS 表上沒有指數的「未抽樣」項目，權重按同層有指數項目的比例分配；上層只有一個有指數的子項時（自有住宅設算租金、個人照護服務），直接用上層自己的指數與權重；家務維護服務的子項常常同時沒有指數，所以也不往下展開。因為這樣分配，少數項目的權重和 BLS 公布的相對重要性略有不同。核心模式剔除食品與能源，被剔除部分子項的層級會改名，例如「住宅（排除家用能源）」。</p>
+    </div>
+    <div>
+      <h3>通用分類</h3>
+      <p>把整體 CPI 分成食品、能源、核心商品、核心服務四組，對應 BLS 的彙總序列 SAF1、SA0E、SACL1E、SASLE，四組互不重疊、加總就是整體 CPI。酒類屬於核心商品。往下展開時，核心商品與核心服務依 BLS 的 8 大類分組，只保留屬於該組的項目。</p>
+    </div>
+    <div>
+      <h3>沒有數字的月份</h3>
+      <p>BLS 沒有發布 2025 年 10 月資料（2025 年聯邦政府停擺），所以 2025 年 10 月、11 月的月增率與 2026 年 10 月的年增率留空。個別項目某月沒有指數時，由上層反推：上層的變動扣掉同層其他項目的變動，剩下的就是這個項目的變動；用到這些月份的數字會標示「由上層反推」。</p>
+    </div>
+    <div>
+      <h3>資料來源與更新</h3>
+      <ol>
+        <li>資料來自 BLS Public Data API：CPI-U、美國城市平均，季調與未季調指數，月資料。排程每個工作日檢查一次，BLS 發布新數字後自動更新。</li>
+        <li>每年 2 月 BLS 會修正過去 5 年的季調因子，本頁每次都重抓 2016 年起的完整歷史。</li>
+        <li>越細的項目樣本越少，數字波動越大，解讀時請留意。</li>
+      </ol>
+    </div>
+  </section>
+</div>
+
+<script>
+const DATA = /*DATA*/null;
+/*COMPUTE*/
+
+(() => {
+  const T = DATA.months.length;
+  const N = new Map(DATA.nodes.map(n => [n.id, n]));
+  const ROOT = "SA0";
+  const GAP_NOTES = { "2025-10": "2025 年聯邦政府停擺" };
+  const OFF_NSA = DATA.official.cpi.nsa;
+  const GROUP_ZH = { food: "食品", energy: "能源", cg: "核心商品", cs: "核心服務" };
+  const GROUP_EN = { food: "Food", energy: "Energy", cg: "Commodities less food and energy commodities", cs: "Services less energy services" };
+  const GROUP_CODE = { food: "SAF1", energy: "SA0E", cg: "SACL1E", cs: "SASLE" };
+
+  // 每個節點底下的最細項目
+  const leafIds = new Map();
+  (function collect(id) {
+    const n = N.get(id);
+    const r = n.lf ? [id] : n.kids.flatMap(collect);
+    leafIds.set(id, r);
+    return r;
+  })(ROOT);
+  const groupOf = l => N.get(l).group;
+  const isCore = l => groupOf(l) === "cg" || groupOf(l) === "cs";
+
+  // ---------- 三種檢視的樹：CPI、核心 CPI、通用分類 ----------
+  // 每個檢視各自有 kids、parent、label、leaves、own（季調月增率總計線）、自身漲幅的指數
+  // 虛擬節點：通用分類的四組（"@food"…）、只含某一組項目的上層（"SAH|cg"，例如「住宅（核心商品）」）
+  function makeView(key, root, src, rootLabel, kidsOfTree, info) {
+    const v = { key, root, src, kids: new Map(), parent: new Map(), label: new Map(), en: new Map(), leaves: new Map(), info: new Map() };
+    (function walk(id, p) {
+      v.parent.set(id, p);
+      const k = kidsOfTree(id);
+      v.kids.set(id, k);
+      for (const c of k) walk(c, id);
+    })(root, null);
+    for (const id of v.kids.keys()) info(v, id);
+    v.label.set(root, rootLabel);
+    return v;
+  }
+  // 「只剩一個子項的層級直接跳過」：k 是部分符合的上層且只有一個子項時，換成那個子項（可連續）
+  function skipSingles(list, kidsFn, partial) {
+    return list.map(c => { let x = c; while (partial(x) && kidsFn(x).length === 1) x = kidsFn(x)[0]; return x; });
+  }
+  const treeNode = id => N.has(id) && !id.includes("|");
+  // 被剔除的部分：完全不在範圍內的最大子樹名稱（例如「家用能源」）
+  function removedNames(id, keep) {
+    const out = [];
+    (function walk(x) {
+      const ls = leafIds.get(x);
+      if (!ls.some(keep)) { out.push(N.get(x).zh); return; }
+      if (ls.every(keep)) return;
+      N.get(x).kids.forEach(walk);
+    })(id);
+    return out;
+  }
+
+  const VIEWS = {};
+  // CPI：BLS 的樹
+  VIEWS.cpi = makeView("cpi", ROOT, "cpi", "消費者物價指數（CPI）", id => N.get(id).kids, (v, id) => {
+    const n = N.get(id);
+    v.label.set(id, n.zh); v.en.set(id, n.en); v.leaves.set(id, leafIds.get(id));
+    v.info.set(id, { node: n, own: id === ROOT ? DATA.totals.cpi.mom : (DATA.own.cpi[id] || null), nsa: n.nsa, sa: n.sa, note: `${n.en} · ${id}` });
+  });
+  // 核心 CPI：剔除食品與能源底下的最細項目；部分剔除的層級改名，只剩一個子項的層級跳過
+  (function () {
+    const partial = id => leafIds.get(id).some(isCore) && !leafIds.get(id).every(isCore);
+    const raw = id => N.get(id).kids.filter(c => leafIds.get(c).some(isCore));
+    const kids = id => skipSingles(raw(id), raw, partial);
+    VIEWS.core = makeView("core", ROOT, "core", "核心 CPI（排除食品與能源）", kids, (v, id) => {
+      const n = N.get(id), part = partial(id) && id !== ROOT;
+      const rm = part ? removedNames(id, isCore) : [];
+      v.label.set(id, part ? `${n.zh}（排除${rm.join("、")}）` : n.zh);
+      v.en.set(id, n.en);
+      v.leaves.set(id, leafIds.get(id).filter(isCore));
+      v.info.set(id, id === ROOT
+        ? { node: n, own: DATA.totals.core.mom, nsa: DATA.official.core.nsa, sa: DATA.official.core.sa, note: "All items less food and energy · SA0L1E" }
+        : part ? { node: n, own: null, synth: true, note: `${n.en} · ${id}，已剔除${rm.join("、")}` }
+          : { node: n, own: DATA.own.core[id] || null, nsa: n.nsa, sa: n.sa, note: `${n.en} · ${id}` });
+    });
+  })();
+  // 通用分類：食品、能源、核心商品、核心服務四組；各組往下依 BLS 的 8 大類分，只保留屬於該組的項目
+  (function () {
+    const G = "G";
+    const inG = g => l => groupOf(l) === g;
+    const pure = (id, g) => leafIds.get(id).every(inG(g));
+    function gk(id, g) {               // id 底下屬於 g 的子項：全部屬於 g 的用原節點，部分屬於的用虛擬節點
+      const base = id.split("|")[0];
+      return N.get(base).kids.filter(c => leafIds.get(c).some(inG(g))).map(c => pure(c, g) ? c : `${c}|${g}`);
+    }
+    const isVirt = id => id.includes("|");
+    function kids(id) {
+      if (id === G) return ["@food", "@energy", "@cg", "@cs"];
+      if (id.startsWith("@")) {
+        const g = id.slice(1);
+        let k = skipSingles(gk(ROOT, g), x => gk(x, g), isVirt);
+        while (k.length === 1) k = treeNode(k[0]) ? N.get(k[0]).kids : gk(k[0], g);   // 例如食品只有 SAF1 → 用它的子項
+        return k;
+      }
+      if (isVirt(id)) { const g = id.split("|")[1]; return skipSingles(gk(id, g), x => gk(x, g), isVirt); }
+      return N.get(id).kids;
+    }
+    VIEWS.general = makeView("general", G, "cpi", "CPI（通用分類）", kids, (v, id) => {
+      if (id === G) {
+        v.en.set(id, "All items"); v.leaves.set(id, leafIds.get(ROOT));
+        v.info.set(id, { own: DATA.totals.cpi.mom, nsa: DATA.official.cpi.nsa, sa: DATA.official.cpi.sa, note: "食品、能源、核心商品、核心服務 · BLS 彙總序列 SAF1、SA0E、SACL1E、SASLE" });
+      } else if (id.startsWith("@")) {
+        const g = id.slice(1), off = DATA.official[g];
+        v.label.set(id, GROUP_ZH[g]); v.en.set(id, GROUP_EN[g]);
+        v.leaves.set(id, leafIds.get(ROOT).filter(inG(g)));
+        v.info.set(id, { own: g === "food" ? DATA.own.cpi.SAF1 : DATA.own.cpi[id], nsa: off.nsa, sa: off.sa, note: `${GROUP_EN[g]} · BLS 彙總序列 ${GROUP_CODE[g]}` });
+      } else if (isVirt(id)) {
+        const [base, g] = id.split("|"), n = N.get(base);
+        v.label.set(id, `${n.zh}（${GROUP_ZH[g]}）`); v.en.set(id, n.en);
+        v.leaves.set(id, leafIds.get(base).filter(inG(g)));
+        v.info.set(id, { node: n, own: null, synth: true, note: `${n.en} · ${base}，只含${GROUP_ZH[g]}` });
+      } else {
+        const n = N.get(id);
+        v.label.set(id, n.zh); v.en.set(id, n.en); v.leaves.set(id, leafIds.get(id));
+        v.info.set(id, { node: n, own: DATA.own.cpi[id] || null, nsa: n.nsa, sa: n.sa, note: `${n.en} · ${id}` });
+      }
+    });
+  })();
+
+  const state = { index: "cpi", mode: "yoy", range: "24", from: null, to: null, sort: "contrib", t: T - 1, node: ROOT, customOnly: false };
+  const V = () => VIEWS[state.index];
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const monthLabel = t => { const [y, m] = DATA.months[t].split("-"); return `${y} 年 ${+m} 月`; };
+  const monthName = m => { const [y, mm] = m.split("-"); return `${y} 年 ${+mm} 月`; };
+  const firstValid = () => state.mode === "yoy" ? 12 : 1;
+  const modeWord = () => state.mode === "yoy" ? "年增率" : "月增率";
+  const lag = () => state.mode === "yoy" ? 12 : 1;
+  const indexWord = () => state.index === "core" ? "核心 CPI" : "CPI";
+  const totals = () => DATA.totals[V().src];
+  const contribOf = l => DATA.contrib[V().src][l];
+
+  // 每一層各自記住哪些項目被隱藏；重新整理網頁後恢復全部顯示
+  const hiddenByLevel = new Map(), lineOffByLevel = new Set();
+  const levelKey = () => `${state.index}|${state.node}`;
+  function hiddenSet() {
+    const k = levelKey();
+    if (!hiddenByLevel.has(k)) hiddenByLevel.set(k, new Set());
+    return hiddenByLevel.get(k);
+  }
+  const lineShown = () => !lineOffByLevel.has(levelKey());
+
+  // ---------- 自訂組合：使用者挑選的項目（記在瀏覽器裡） ----------
+  // 檢視的根節點是 "C"，子項是所選項目；沒有勾「只看所選項目」時，另加一個「未選項目」（REST，固定併入灰色「其他」）
+  const CUSTOM = "C", REST = "~rest", CUSTOM_KEY = "cpi-driver-custom", MAX_PICK = 9;
+  // 可選的通用分類（BLS 彙總序列；自身漲幅用官方序列）
+  const AGG = new Map([
+    ["@food", { zh: "食品", en: "Food", code: "SAF1", off: "food", keep: l => groupOf(l) === "food", open: ["general", "@food"] }],
+    ["@energy", { zh: "能源", en: "Energy", code: "SA0E", off: "energy", keep: l => groupOf(l) === "energy", open: ["general", "@energy"] }],
+    ["@core", { zh: "核心 CPI", en: "All items less food and energy", code: "SA0L1E", off: "core", keep: isCore, open: ["core", ROOT] }],
+    ["@cg", { zh: "核心商品", en: "Commodities less food and energy commodities", code: "SACL1E", off: "cg", keep: l => groupOf(l) === "cg", open: ["general", "@cg"] }],
+    ["@cs", { zh: "核心服務", en: "Services less energy services", code: "SASLE", off: "cs", keep: l => groupOf(l) === "cs", open: ["general", "@cs"] }],
+  ]);
+  const pickLeaves = id => AGG.has(id) ? leafIds.get(ROOT).filter(AGG.get(id).keep) : leafIds.get(id);
+  const pickName = id => AGG.has(id) ? AGG.get(id).zh : N.get(id).zh;
+  const pickCode = id => AGG.has(id) ? AGG.get(id).code : id;
+  const pickEn = id => AGG.has(id) ? AGG.get(id).en : N.get(id).en;
+  const ancestorsOf = id => { const a = []; if (!N.has(id)) return a; for (let x = N.get(id).p; x != null; x = N.get(x).p) a.push(x); return a; };
+  // 兩個選項是否包含相同的最細項目（BLS 項目之間就是上下層關係）
+  function overlaps(a, b) {
+    const s = new Set(pickLeaves(a));
+    return pickLeaves(b).some(l => s.has(l));
+  }
+  let customSel = [];
+  function buildCustomView() {
+    const picked = new Set(customSel.flatMap(pickLeaves));
+    const rest = leafIds.get(ROOT).filter(l => !picked.has(l));
+    const kids = state.customOnly ? [...customSel] : [...customSel, REST];
+    VIEWS.custom = makeView("custom", CUSTOM, "cpi", "自訂組合", id => id === CUSTOM ? kids : [], (v, id) => {
+      if (id === CUSTOM) {
+        v.en.set(id, "Custom selection"); v.leaves.set(id, [...picked]);
+        v.info.set(id, state.customOnly
+          ? { own: null, selSum: true, synth: true, note: "" }
+          : { own: DATA.totals.cpi.mom, nsa: DATA.official.cpi.nsa, sa: DATA.official.cpi.sa, synth: true, note: "" });
+      } else if (id === REST) {
+        v.label.set(id, "其他（未選項目）"); v.en.set(id, "CPI 裡其餘所有項目"); v.leaves.set(id, rest);
+        v.info.set(id, { own: null, synth: true, note: "" });
+      } else if (AGG.has(id)) {
+        const a = AGG.get(id), off = DATA.official[a.off];
+        v.label.set(id, a.zh); v.en.set(id, a.en); v.leaves.set(id, pickLeaves(id));
+        v.info.set(id, { own: null, nsa: off.nsa, sa: off.sa, note: `${a.en} · BLS 彙總序列 ${a.code}` });
+      } else {
+        const n = N.get(id);
+        v.label.set(id, n.zh); v.en.set(id, n.en); v.leaves.set(id, leafIds.get(id));
+        v.info.set(id, { node: n, own: null, nsa: id === ROOT ? DATA.official.cpi.nsa : n.nsa, sa: id === ROOT ? DATA.official.cpi.sa : n.sa, note: `${n.en} · ${id}` });
+      }
+    });
+  }
+  function setSelection(ids) {
+    const clean = [];
+    for (const id of ids) {
+      if ((!N.has(id) && !AGG.has(id)) || id === ROOT || clean.includes(id)) continue;
+      if (clean.some(s => overlaps(s, id))) continue;   // 上下層（或內容重疊的項目）不能同時選
+      if (clean.length >= MAX_PICK) break;
+      clean.push(id);
+    }
+    customSel = clean;
+    buildCustomView();
+    const hid = hiddenByLevel.get(`custom|${CUSTOM}`);
+    if (hid) for (const h of [...hid]) if (!clean.includes(h)) hid.delete(h);
+    try { localStorage.setItem(CUSTOM_KEY, JSON.stringify({ ids: clean, only: state.customOnly })); } catch (e) {}
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY) || "null");
+    if (saved) { state.customOnly = !!saved.only; setSelection(Array.isArray(saved.ids) ? saved.ids.map(String) : []); }
+    else setSelection([]);
+  } catch (e) { setSelection([]); }
+  // 自訂模式裡點某一項：切到它所在的檢視並展開
+  function openPick(id) {
+    if (AGG.has(id)) { const [ix, node] = AGG.get(id).open; state.index = ix; drillTo(node); return; }
+    state.index = "cpi"; drillTo(id);
+  }
+  const openWhere = id => !AGG.has(id) ? " CPI 模式" : AGG.get(id).open[0] === "core" ? "核心 CPI 模式" : "通用分類";
+
+  // ---------- 漲幅走勢：使用者挑選的指標（最多 4 個，記在瀏覽器裡） ----------
+  const GROWTH = "GR", GROWTH_KEY = "cpi-driver-growth", MAX_GROW = 4;
+  VIEWS.growth = makeView("growth", GROWTH, "cpi", "漲幅走勢", () => [], (v, id) => { v.leaves.set(id, []); v.info.set(id, { note: "" }); });
+  // 官方彙總指標（食品就是樹上的 SAF1）
+  const GAGG = new Map(["@energy", "@core", "@cg", "@cs"].map(k => [k, AGG.get(k)]));
+  // 年化指標（季調指數）：CPI、核心 CPI、核心商品、核心服務 × 3 個月、6 個月
+  const ANN = new Map();
+  for (const [b, off, zh, code] of [[ROOT, "cpi", "CPI", "SA0"], ["@core", "core", "核心 CPI", "SA0L1E"], ["@cg", "cg", "核心商品", "SACL1E"], ["@cs", "cs", "核心服務", "SASLE"]]) {
+    for (const k of [3, 6]) ANN.set(`a${k}${off}`, { zh: `${zh} ${k} 個月年化`, base: b, off, k, code });
+  }
+  const GROWTH_DEFAULT = [{ key: ROOT, type: "line" }, { key: "@core", type: "line" }];
+  let growthSel = [];
+  const gValid = key => ANN.has(key) || GAGG.has(key) || N.has(key);
+  function setGrowth(list) {
+    const clean = [];
+    for (const s of list) {
+      const key = String(s && s.key);
+      if (!gValid(key) || clean.some(c => c.key === key)) continue;
+      if (clean.length >= MAX_GROW) break;
+      clean.push({ key, type: s.type === "bar" ? "bar" : "line" });
+    }
+    growthSel = clean;
+    try { localStorage.setItem(GROWTH_KEY, JSON.stringify(clean)); } catch (e) {}
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(GROWTH_KEY) || "null");
+    setGrowth(Array.isArray(saved) ? saved : GROWTH_DEFAULT);
+  } catch (e) { setGrowth(GROWTH_DEFAULT); }
+
+  // ---------- 計算（都只是加總；貢獻度已在 Python 算好） ----------
+  const kidsOf = id => V().kids.get(id) || [];
+  const parentOf = id => V().parent.get(id);
+  const label = id => V().label.get(id);
+  const isLeaf = id => !kidsOf(id).length;
+  const gapAt = t => gapReason(DATA.months, OFF_NSA, t, state.mode, GAP_NOTES);
+  // 節點在 t 月對總指數的貢獻：底下最細項目加總
+  const contrib = (id, t) => sumAt(V().leaves.get(id).map(l => contribOf(l)[state.mode]), t);
+  // 相對重要性（上月）：占總指數的 %
+  const wTot = {};
+  function weightShare(id, t) {
+    if (t < 1) return null;
+    const k = `${V().src}|${t - 1}`;
+    if (!(k in wTot)) wTot[k] = sumAt(Object.values(DATA.contrib[V().src]).map(c => c.w), t - 1);
+    const w = sumAt(V().leaves.get(id).map(l => contribOf(l).w), t - 1);
+    return w === null || !wTot[k] ? null : w / wTot[k] * 100;
+  }
+  // 自身漲幅：年增率用未季調指數，月增率用季調（沒有季調序列時用未季調）；
+  // 部分剔除的上層沒有官方指數，用子項合成（貢獻加總 ÷ 權重）
+  function ownChange(id, t) {
+    const inf = V().info.get(id);
+    if (inf.synth) {
+      const c = contrib(id, t);
+      const base = t - lag();
+      if (c === null || base < 0) return null;
+      const k = `${V().src}|${base}`;
+      if (!(k in wTot)) wTot[k] = sumAt(Object.values(DATA.contrib[V().src]).map(x => x.w), base);
+      const w = sumAt(V().leaves.get(id).map(l => contribOf(l).w), base);
+      return w ? c / (w / wTot[k] * 100) * 100 : null;
+    }
+    const s = state.mode === "yoy" ? inf.nsa : (inf.sa || inf.nsa);
+    return pctChange(s, t, lag());
+  }
+  const noSA = id => { const inf = V().info.get(id); return state.mode === "mom" && !inf.synth && !inf.sa; };
+  const flagOf = (id, t) => { const inf = V().info.get(id); return inf.node ? subFlag(inf.node, DATA.months, t, state.mode) : null; };
+
+  // 一層的總計：最上層用 BLS 官方；月增率時有自己季調數字的上層用它，差額是「季調差異」；其餘用子項加總
+  function levelTotal(id, t, kidsSum) {
+    if (V().info.get(id).selSum) return { total: kidsSum, kind: "sum" };   // 自訂組合「只看所選項目」
+    const top = id === V().root;
+    if (state.mode === "yoy") {
+      if (!top) return { total: kidsSum, kind: "sum" };
+      const off = totals().yoy[t];
+      return { total: off, kind: "official", resid: ok(off) && ok(kidsSum) ? off - kidsSum : null };
+    }
+    const own = V().info.get(id).own;
+    if (!own) return { total: kidsSum, kind: "sum", noOwn: true };
+    const o = own[t];
+    return { total: o, kind: top ? "official" : "own", sadiff: ok(o) && ok(kidsSum) ? o - kidsSum : null };
+  }
+
+  // 目前節點的子項顏色：依序配色，超過 9 項時把相對重要性最小的併入「其他」
+  const CORP = ["#156082", "#E97132", "#196B24", "#0F9ED5", "#A02B93", "#4EA72E", "#00897B", "#FF8080", "#C8102E"];
+  const OTHER_HEX = "#9AA2AE";
+  function colorPlan(id) {
+    const all = kidsOf(id), kids = all.filter(k => k !== REST);   // 自訂組合的「未選項目」固定是灰色「其他」
+    const map = new Map(), hex = new Map();
+    let folded = new Set();
+    if (kids.length > CORP.length) {
+      const wt = k => weightShare(k, T - 1) || 0;
+      const ranked = [...kids].sort((a, b) => wt(b) - wt(a));
+      folded = new Set(ranked.slice(CORP.length - 1));
+    }
+    let slot = 0;
+    const slots = new Map();
+    for (const k of kids) {
+      if (folded.has(k)) { map.set(k, "var(--other)"); hex.set(k, OTHER_HEX); slots.set(k, "other"); }
+      else { slot++; map.set(k, `var(--s${slot})`); hex.set(k, CORP[slot - 1]); slots.set(k, slot); }
+    }
+    if (all.includes(REST)) { folded.add(REST); map.set(REST, "var(--other)"); hex.set(REST, OTHER_HEX); slots.set(REST, "other"); }
+    return { map, hex, folded, slot: slots };
+  }
+
+  function snapshot(t) {
+    const gap = gapAt(t), custom = state.index === "custom";
+    const rows = kidsOf(state.node).map((id, k) => ({
+      id, order: k, name: label(id), en: V().en.get(id),
+      contrib: gap ? null : contrib(id, t),
+      weight: weightShare(id, t),
+      change: gap ? null : ownChange(id, t),
+      flag: gap ? null : flagOf(id, t),
+      noSA: noSA(id),
+      drill: custom ? id !== REST : !isLeaf(id),
+      rest: id === REST,
+    }));
+    const kidsSum = gap ? null : sumAt(rows.map(r => [r.contrib]), 0);
+    const lt = levelTotal(state.node, t, kidsSum);
+    const picks = rows.filter(r => !r.rest);
+    return {
+      gap, rows, kidsSum, ...lt, custom,
+      selSum: gap || !picks.length ? null : sumAt(picks.map(r => [r.contrib]), 0),
+      isRoot: state.node === V().root && !(custom && state.customOnly),
+      headline: totals()[state.mode][t],
+      nodeWeight: state.node === V().root && !custom ? 100 : custom && !customSel.length ? null : weightShare(state.node, t),
+      nodeChange: gap ? null : ownChange(state.node, t),
+      nodeFlag: gap ? null : flagOf(state.node, t),
+    };
+  }
+
+  // ---------- 期間 ----------
+  function rangeBounds() {
+    const fv = firstValid();
+    if (state.range === "custom") {
+      let a = DATA.months.indexOf(state.from), z = DATA.months.indexOf(state.to);
+      if (a < 0) a = Math.max(fv, T - 24);
+      if (z < 0) z = T - 1;
+      a = Math.max(fv, a);
+      z = Math.max(a, Math.min(T - 1, z));
+      return [a, z];
+    }
+    return [state.range === "all" ? fv : Math.max(fv, T - +state.range), T - 1];
+  }
+  function clampT() {
+    const [a, z] = rangeBounds();
+    if (state.t < a || state.t > z) state.t = z;
+  }
+
+  // ---------- 導覽 ----------
+  function pathTo(id) { const p = []; while (id != null) { p.unshift(id); id = parentOf(id); } return p; }
+  // 換到另一個檢視時，找最接近的對應節點：先找同一個節點，再往 BLS 樹的上層找
+  function baseCode(id) {
+    if (id === "G" || id === "@energy" || id === "@cg" || id === "@cs") return ROOT;
+    if (id === "@food") return "SAF1";
+    return id.split("|")[0];
+  }
+  function normalize(id) {
+    const v = V();
+    if (state.index === "custom" || state.index === "growth") return v.root;
+    if (id == null || !v.kids.has(id)) {
+      let x = id == null ? ROOT : baseCode(id);
+      while (x != null && !v.kids.has(x)) x = N.has(x) ? N.get(x).p : null;
+      id = x == null || x === ROOT ? v.root : x;
+    }
+    if (isLeaf(id)) id = parentOf(id);
+    return id == null ? v.root : id;
+  }
+  function syncHash() {
+    try {
+      const h = state.index === "custom" || state.index === "growth" ? state.index : state.index === "cpi" && state.node === ROOT ? "" : `${state.index}:${state.node}`;
+      if (decodeURIComponent(location.hash.replace("#", "")) !== h) location.hash = h ? encodeURIComponent(h).replace(/%3A/g, ":").replace(/%40/g, "@").replace(/%7C/g, "|") : "";
+    } catch (e) {}
+  }
+  function drillTo(id, fromHash) {
+    state.node = normalize(id);
+    if (!fromHash) syncHash();
+    render();
+  }
+  function readHash() {
+    const h = decodeURIComponent(location.hash || "");
+    if (h === "#custom") return { index: "custom", node: CUSTOM };
+    if (h === "#growth") return { index: "growth", node: GROWTH };
+    const m = /^#(cpi|core|general):(.+)$/.exec(h);
+    return m ? { index: m[1], node: m[2] } : null;
+  }
+  window.addEventListener("hashchange", () => {
+    const h = readHash();
+    if (h) { state.index = h.index; drillTo(h.node, true); }
+    else if (!location.hash) { state.index = "cpi"; drillTo(ROOT, true); }
+  });
+
+  document.querySelectorAll(".seg").forEach(seg => {
+    seg.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b || b.disabled) return;
+      const key = seg.dataset.key;
+      if (key === "range" && b.dataset.v === "custom" && state.range !== "custom") {
+        const [a, z] = rangeBounds();          // 自訂區間從目前看到的期間開始
+        state.from = DATA.months[a]; state.to = DATA.months[z];
+      }
+      state[key] = b.dataset.v;
+      if (state.t < firstValid()) state.t = firstValid();
+      state.node = normalize(state.node);
+      if (key === "index") syncHash();
+      if (key === "range") clampT();
+      render();
+    });
+  });
+  $("from").addEventListener("change", e => {
+    state.from = e.target.value;
+    if (state.from > state.to) state.to = state.from;
+    clampT(); render();
+  });
+  $("to").addEventListener("change", e => {
+    state.to = e.target.value;
+    if (state.to < state.from) state.from = state.to;
+    clampT(); render();
+  });
+  $("prev").addEventListener("click", () => { if (state.t > firstValid()) { state.t--; render(); } });
+  $("next").addEventListener("click", () => { if (state.t < T - 1) { state.t++; render(); } });
+  $("month").addEventListener("change", e => { state.t = +e.target.value; render(); });
+  $("crumbs").addEventListener("click", e => { const b = e.target.closest("button[data-id]"); if (b) drillTo(b.dataset.id); });
+
+  function syncControls() {
+    document.querySelectorAll(".seg").forEach(seg => {
+      seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(state[seg.dataset.key] === b.dataset.v)));
+    });
+    const opts = [];
+    for (let t = T - 1; t >= firstValid(); t--) opts.push(`<option value="${t}">${monthLabel(t)}${gapAt(t) ? "（無資料）" : ""}</option>`);
+    $("month").innerHTML = opts.join("");
+    $("month").value = String(state.t);
+    $("prev").disabled = state.t <= firstValid();
+    $("next").disabled = state.t >= T - 1;
+    const custom = state.range === "custom";
+    $("custom-range").hidden = !custom;
+    if (custom) {
+      const [a, z] = rangeBounds();
+      const list = [];
+      for (let t = firstValid(); t < T; t++) list.push(`<option value="${DATA.months[t]}">${monthLabel(t)}</option>`);
+      $("from").innerHTML = list.join("");
+      $("to").innerHTML = list.join("");
+      $("from").value = DATA.months[a];
+      $("to").value = DATA.months[z];
+    }
+  }
+
+  // ---------- 頭條與目前節點 ----------
+  const flagHtml = (f, noSa) => (f ? `<span class="flag sub" title="${esc(flagTitle(f))}">${f.label}</span>` : "") + (noSa ? `<span class="flag" title="BLS 沒有這個項目的季調指數，月增率用未季調">未季調</span>` : "");
+  const flagTitle = f => `${f.months.map(monthName).join("、")}的${f.kind === "sa" ? "季調" : "未季調"}指數 BLS 沒有公布，${f.label === "由上層反推" ? "由上層反推（上層的變動扣掉同層其他項目的變動）" : "以上層指數的漲幅代替"}`;
+  function renderReading(snap) {
+    const t = state.t;
+    const prevOk = t - 1 >= firstValid() ? totals()[state.mode][t - 1] : null;
+    $("hero-label").textContent = `${indexWord()} 物價${modeWord()}${state.mode === "mom" ? "（季調）" : ""} · ${monthLabel(t)} · BLS 官方`;
+    const head = snap.headline;
+    $("hero-num").className = "hero-num" + (ok(head) ? "" : " na");
+    $("hero-num").innerHTML = ok(head) ? `${plain(head, 2)}<small>%</small>` : "—";
+    $("hero-delta").innerHTML = ok(head) && ok(prevOk) ? `較上月 <b>${signed(head - prevOk, 2)}</b> 個百分點` : "";
+    $("hero-gap").hidden = !snap.gap;
+    $("hero-gap").textContent = snap.gap;
+
+    const inf = V().info.get(state.node);
+    const note = snap.custom ? `${customSel.length} 個項目 · 以整體 CPI 為基準${state.customOnly ? " · 只看所選項目" : ""}${customSel.length ? " · 自身漲幅由所選項目合成" : ""}`
+      : `${inf.note}${inf.synth ? " · 自身漲幅由子項合成" : ""}${snap.nodeFlag ? " · " + snap.nodeFlag.label : ""}`;
+    $("focus-name").innerHTML = `${esc(label(state.node))}<small>${esc(note)}</small>`;
+    const shown = snap.custom ? snap.selSum : snap.isRoot ? snap.headline : snap.total;
+    const d = snap.isRoot && !snap.custom ? 2 : decFor([shown]);
+    const ch = snap.nodeChange;
+    $("stats").innerHTML = [
+      [`對${indexWord()}${modeWord()}的貢獻`, ok(shown) ? signed(shown, d) : "—", ok(shown) ? "個百分點" : ""],
+      [`自身${modeWord()}`, ok(ch) ? signed(ch, 2) + "%" : "—", ""],
+      [`占${indexWord()}相對重要性`, fmtWeight(snap.nodeWeight), ""],
+    ].map(([k, v, u]) => `<div class="stat"><span>${k}</span><b>${v}</b>${u ? `<small>${u}</small>` : ""}</div>`).join("");
+
+    if (snap.custom && !customSel.length) { $("story").innerHTML = "還沒有選擇項目，請在上方「自訂組合」勾選想看的項目。"; return; }
+    if (snap.gap) { $("story").innerHTML = `${esc(snap.gap)}，這個月沒有貢獻度數字。可以用上方的 ‹ › 換到其他月份。`; return; }
+    const rows = snap.rows.filter(r => ok(r.contrib) && !r.rest);
+    if (!rows.length) { $("story").innerHTML = ""; return; }
+    const dd = decFor(rows.map(r => r.contrib));
+    const sorted = [...rows].sort((a, b) => b.contrib - a.contrib);
+    const top = sorted[0], bottom = sorted[sorted.length - 1];
+    let s = `${snap.custom ? "所選項目中" : "底下"}推升最多的是<b>${esc(top.name)}</b>（${signed(top.contrib, dd)}）`;
+    s += bottom.contrib < 0 ? `，拖累最多的是<b>${esc(bottom.name)}</b>（${signed(bottom.contrib, dd)}）。` : rows.length > 1 ? `，${rows.length} ${snap.custom ? "項" : "個子項"}都在推升。` : "。";
+    if (state.mode === "mom" && ok(snap.sadiff)) s += `季調差異 ${signed(snap.sadiff, dd)}。`;
+    $("story").innerHTML = s;
+  }
+
+  // ---------- 堆疊柱狀圖 ----------
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("tabindex", "0");
+  svg.setAttribute("role", "img");
+  $("chart").prepend(svg);
+  svg.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft" && state.t > firstValid()) { state.t--; render(); e.preventDefault(); }
+    if (e.key === "ArrowRight" && state.t < T - 1) { state.t++; render(); e.preventDefault(); }
+    const up = parentOf(state.node);
+    if ((e.key === "Escape" || e.key === "Backspace") && up != null) { drillTo(up); e.preventDefault(); }
+  });
+
+  function niceStep(span) {
+    const raw = span / 5, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / mag;
+    return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
+  }
+  function roundedRect(x, y, w, h, r, end) {
+    if (h <= 0) return "";
+    r = Math.min(r, h, w / 2);
+    if (end === "top") return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+    if (end === "bottom") return `M${x},${y}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w - r}Q${x + w},${y + h} ${x + w},${y + h - r}V${y}Z`;
+    return `M${x},${y}h${w}v${h}h${-w}Z`;
+  }
+
+  const SADIFF = "sadiff";
+  let series = [], segMeta = [], levelHasSadiff = false, levelNoOwn = false;
+  function chartSeries(plan) {
+    const [start, end] = rangeBounds();
+    const kids = kidsOf(state.node);
+    const hid = hiddenSet();
+    const grouped = k => plan.folded.has(k) || hid.has(k);
+    const nGrouped = kids.filter(grouped).length;
+    const lt0 = levelTotal(state.node, end, 0);
+    levelHasSadiff = state.mode === "mom" && lt0.kind !== "sum";
+    levelNoOwn = state.mode === "mom" && !!lt0.noOwn;
+    const custom = state.index === "custom", rest = kids.includes(REST);
+    segMeta = kids.filter(k => !grouped(k)).map(k => ({ key: k, id: k, slot: plan.slot.get(k), def: label(k), name: label(k), color: plan.map.get(k), hex: plan.hex.get(k), drill: custom || !isLeaf(k) }));
+    if (nGrouped) {
+      const nHid = nGrouped - (rest ? 1 : 0);
+      const name = !custom ? `其他（${nGrouped} 項）` : rest ? (nHid ? `其他（未選項目與隱藏的 ${nHid} 項）` : "其他（未選項目）") : `其他（隱藏的 ${nHid} 項）`;
+      segMeta.push({ key: "other", id: "other", slot: "other", def: "其他", name, color: "var(--other)", hex: OTHER_HEX, drill: false });
+    }
+    if (levelHasSadiff) segMeta.push({ key: SADIFF, id: SADIFF, slot: SADIFF, def: "季調差異", name: "季調差異", color: "url(#sadiff-hatch)", hex: OTHER_HEX, drill: false, hatch: true });
+    series = [];
+    for (let t = start; t <= end; t++) {
+      const gap = gapAt(t);
+      const vals = new Map();
+      let other = 0, sum = 0, okAll = !gap;
+      if (okAll) for (const k of kids) {
+        const v = contrib(k, t);
+        if (!ok(v)) { okAll = false; break; }
+        sum += v;
+        if (grouped(k)) other += v; else vals.set(k, v);
+      }
+      if (!okAll) { series.push({ t, gap: gap || "這個月沒有數字", vals: new Map(), total: null }); continue; }
+      if (nGrouped) vals.set("other", other);
+      const lt = levelTotal(state.node, t, sum);
+      if (levelHasSadiff && ok(lt.sadiff)) vals.set(SADIFF, lt.sadiff);
+      series.push({ t, gap: "", vals, total: ok(lt.total) ? lt.total : null, resid: lt.resid, sadiff: lt.sadiff, kidsSum: sum });
+    }
+  }
+
+  function drawChart() {
+    if (state.index === "growth") return drawGrowthChart();
+    const box = $("chart");
+    const W = box.clientWidth;
+    if (!W || !series.length) return;
+    if (state.index === "custom" && !customSel.length) {
+      const H0 = W < 520 ? 260 : 320;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H0}`); svg.setAttribute("height", H0);
+      svg.setAttribute("aria-label", "自訂組合：尚未選擇項目");
+      svg.innerHTML = `<text x="${W / 2}" y="${H0 / 2}" text-anchor="middle">請在上方清單勾選項目</text>`;
+      svg._geom = null;
+      return;
+    }
+    const atRoot = state.node === V().root && !(state.index === "custom" && state.customOnly);
+    const H = W < 520 ? 260 : 320;
+    const m = { l: 50, r: 10, t: 16, b: 40 };
+    let lo = 0, hi = 0;
+    for (const p of series) {
+      let ps = 0, ng = 0;
+      p.vals.forEach(v => v >= 0 ? ps += v : ng += v);
+      hi = Math.max(hi, ps, ok(p.total) ? p.total : 0); lo = Math.min(lo, ng, ok(p.total) ? p.total : 0);
+    }
+    const step = niceStep(hi - lo || 0.01);
+    lo = Math.floor(lo / step - 1e-6) * step; hi = Math.ceil(hi / step + 1e-6) * step;
+    if (lo > -step * 0.5) lo = lo < 0 ? -step : 0;
+    const tickDec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const y = v => m.t + (hi - v) / (hi - lo) * ph;
+    const band = pw / series.length;
+    const bw = Math.max(3, Math.min(24, band * 0.64));
+    const cx = i => m.l + band * i + band / 2;
+
+    let out = `<defs><pattern id="sadiff-hatch" patternUnits="userSpaceOnUse" width="4.5" height="4.5" patternTransform="rotate(45)"><rect width="4.5" height="4.5" style="fill:var(--surface)"/><rect width="2" height="4.5" style="fill:var(--other)"/></pattern></defs>`;
+    for (let v = lo; v <= hi + step * 1e-6; v += step) {
+      const yy = Math.round(y(v)) + 0.5;
+      const zero = Math.abs(v) < step * 1e-6;
+      out += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" style="stroke:var(${zero ? "--axis" : "--rule"})" stroke-width="1"/>`;
+      out += `<text x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${zero ? (0).toFixed(tickDec) : plain(v, tickDec)}</text>`;
+    }
+    const si = series.findIndex(p => p.t === state.t);
+    if (si >= 0) out += `<rect x="${m.l + band * si}" y="${m.t}" width="${band}" height="${ph}" rx="4" style="fill:var(--sel)"/>`;
+    // 沒有數字的月份：淡淡標出「無資料」
+    series.forEach((p, i) => {
+      if (!p.gap) return;
+      out += `<text x="${cx(i)}" y="${y(0) - 6}" text-anchor="middle" style="font-size:10px;fill:var(--muted)">${band >= 14 ? "無資料" : "·"}</text>`;
+    });
+    // 互動熱區（在色塊後方：點空白處只切換月份）
+    series.forEach((p, i) => {
+      out += `<rect class="hit" data-i="${i}" x="${m.l + band * i}" y="${m.t}" width="${band}" height="${ph + 22}" fill="transparent" style="cursor:pointer"/>`;
+    });
+    series.forEach((p, i) => {
+      if (p.gap) return;
+      const x = cx(i) - bw / 2;
+      const segs = segMeta.map(s => ({ ...s, v: p.vals.get(s.key) || 0 }));
+      const pos = segs.filter(s => s.v > 0), neg = segs.filter(s => s.v < 0);
+      let acc = 0;
+      pos.forEach((s, k) => {
+        const y0 = y(acc), y1 = y(acc + s.v); acc += s.v;
+        const top = y1 + (k === pos.length - 1 ? 0 : 1), bot = y0 - (k === 0 ? 0 : 1);
+        out += `<path class="seg${s.drill ? " drill" : ""}" data-i="${i}" data-key="${s.key}" d="${roundedRect(x, top, bw, bot - top, 4, k === pos.length - 1 ? "top" : null)}" style="fill:${s.color}"/>`;
+      });
+      acc = 0;
+      neg.forEach((s, k) => {
+        const y0 = y(acc), y1 = y(acc + s.v); acc += s.v;
+        const top = y0 + (k === 0 ? 0 : 1), bot = y1 - (k === neg.length - 1 ? 0 : 1);
+        out += `<path class="seg${s.drill ? " drill" : ""}" data-i="${i}" data-key="${s.key}" d="${roundedRect(x, top, bw, bot - top, 4, k === neg.length - 1 ? "bottom" : null)}" style="fill:${s.color}"/>`;
+      });
+    });
+    // 總計線：沒有數字的月份斷開
+    if (lineShown()) {
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) out += `<polyline points="${run.join(" ")}" fill="none" style="stroke:var(--ink);pointer-events:none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+        else if (run.length === 1) out += `<circle cx="${run[0].split(",")[0]}" cy="${run[0].split(",")[1]}" r="2" style="fill:var(--ink);pointer-events:none"/>`;
+        run = [];
+      };
+      series.forEach((p, i) => { if (ok(p.total)) run.push(`${cx(i).toFixed(1)},${y(p.total).toFixed(1)}`); else flush(); });
+      flush();
+    }
+    if (si >= 0 && lineShown() && ok(series[si].total)) {
+      const d = atRoot ? 2 : decFor([series[si].total]);
+      out += `<circle cx="${cx(si)}" cy="${y(series[si].total)}" r="4.5" style="fill:var(--ink);stroke:var(--surface);pointer-events:none" stroke-width="2"/>`;
+      const anchor = si > series.length - 3 ? "end" : si < 2 ? "start" : "middle";
+      // 標籤放在柱子外面：總計為正放在柱頂上方，為負放在柱底下方；放不下時換到另一邊
+      const sp = series[si];
+      let ps = 0, ng = 0;
+      sp.vals.forEach(v => v >= 0 ? ps += v : ng += v);
+      const yTop = y(Math.max(ps, sp.total, 0)) - 8, yBot = y(Math.min(ng, sp.total, 0)) + 16;
+      let ly = sp.total >= 0 ? yTop : yBot;
+      if (ly > m.t + ph - 2) ly = yTop;
+      if (ly < 11) ly = yBot <= m.t + ph - 2 ? yBot : 11;
+      out += `<text x="${cx(si)}" y="${ly}" text-anchor="${anchor}" style="fill:var(--ink);font-weight:500;font-size:12px;pointer-events:none;paint-order:stroke;stroke:var(--surface);stroke-width:3px">${atRoot ? plain(sp.total, 2) + "%" : signed(sp.total, d)}</text>`;
+    }
+    const every = band < 9 ? 12 : band < 16 ? 6 : band < 28 ? 3 : 1;
+    series.forEach((p, i) => {
+      const mm = +DATA.months[p.t].slice(5);
+      const janSoon = i === 0 && series.slice(1, 5).some(q => DATA.months[q.t].endsWith("-01"));
+      if (mm === 1 || (i === 0 && !janSoon)) {
+        out += `<text class="yr" x="${cx(i)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : "middle"}">${DATA.months[p.t].slice(0, 4)}</text>`;
+      }
+      const nearSel = every > 1 && Math.abs(p.t - state.t) <= 1 && p.t !== state.t;
+      if (((mm - 1) % every === 0 && every < 12 && !nearSel) || p.t === state.t) {
+        out += `<text x="${cx(i)}" y="${m.t + ph + 16}" text-anchor="middle" ${p.t === state.t ? 'style="fill:var(--ink);font-weight:500"' : ""}>${mm}</text>`;
+      }
+    });
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("height", H);
+    svg.setAttribute("aria-label", `${label(state.node)}${state.index === "custom" ? "各項目" : " 底下各項目"}對 ${indexWord()} ${modeWord()}的貢獻，${monthLabel(series[0].t)} 至 ${monthLabel(series[series.length - 1].t)}`);
+    svg.innerHTML = out;
+    svg._geom = { cx, W };
+  }
+
+  const tip = $("tip");
+  svg.addEventListener("pointermove", e => {
+    if (state.index === "growth") return growthTip(e);
+    const el = e.target.closest(".seg, .hit");
+    if (!el || !svg._geom) { tip.hidden = true; return; }
+    const i = +el.dataset.i, p = series[i], on = el.dataset.key;
+    const atRoot = state.node === V().root && !(state.index === "custom" && state.customOnly);
+    let html;
+    if (p.gap) {
+      html = `<h3><span>${monthLabel(p.t)}</span><b>—</b></h3><p class="warn">${esc(p.gap)}</p>`;
+    } else {
+      const d = decFor([...p.vals.values()]);
+      const rows = [...segMeta.filter(s => !s.hatch).reverse(), ...segMeta.filter(s => s.hatch)].map(s => {   // 季調差異放最後（同 PCE 版殘差）
+        const f = !s.hatch && s.key !== "other" ? flagOf(s.key, p.t) : null;
+        return `<div class="${String(s.key) === on ? "on" : ""}"><i class="${s.hatch ? "hatch" : ""}" style="${s.hatch ? "" : `background:${s.color}`}"></i><span>${esc(s.name)}${f ? `<span class="sub-mark">（${f.label}）</span>` : ""}</span><b>${signed(p.vals.get(s.key) || 0, d)}</b></div>`;
+      }).join("");
+      const head = !ok(p.total) ? "—" : atRoot ? `${plain(p.total, 2)}%` : signed(p.total, d);
+      const resid = state.mode === "yoy" && atRoot && ok(p.resid) ? `<div><i class="ring"></i><span>計算差異</span><b>${signed(p.resid, d)}</b></div>` : "";
+      const meta = segMeta.find(s => String(s.key) === on);
+      const notes = [];
+      if (levelNoOwn) notes.push("此層沒有官方季調數字，總計為子項加總");
+      if (meta && meta.hatch) notes.push("季調差異：季調後的子項加總和這一層自己的季調月增率貢獻的差額。沒有季調序列的子項會把季節波動帶進差額，所以有些層級的季調差異較大。");
+      else if (meta) notes.push(meta.drill ? (state.index === "custom" ? `點一下切到${openWhere(meta.key)}查看這一項` : "點一下展開這一項") : meta.key === "other" ? "「其他」是被隱藏項目的合計，點圖例可以重新顯示" : "這是最細項目");
+      else notes.push("點一下切換到這個月");
+      html = `<h3><span>${monthLabel(p.t)}</span><b>${head}</b></h3>${rows}${resid}${notes.map((n, k) => `<p${k === 0 && levelNoOwn ? ' class="warn"' : ""}>${esc(n)}</p>`).join("")}`;
+    }
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const g = svg._geom, scale = svg.clientWidth / g.W, x = g.cx(i) * scale, tw = tip.offsetWidth;
+    let left = x + 14;
+    if (left + tw > svg.clientWidth) left = x - tw - 14;
+    tip.style.left = Math.max(0, left) + "px";
+    tip.style.top = "8px";
+  });
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; });
+  svg.addEventListener("click", e => {
+    const el = e.target.closest(".seg, .hit, .gbar");
+    if (!el || !svg._geom) return;
+    tip.hidden = true;
+    if (state.index === "growth") { state.t = gData[+el.dataset.i].t; render(); return; }   // 漲幅走勢：點哪裡都只切換月份
+    state.t = series[+el.dataset.i].t;
+    const meta = el.classList.contains("seg") ? segMeta.find(s => String(s.key) === el.dataset.key) : null;
+    if (meta && meta.drill) { if (state.index === "custom") openPick(meta.key); else drillTo(meta.key); } else render();
+  });
+
+  // ---------- 下方列表 ----------
+  function renderLedger(snap, plan) {
+    const extra = [];
+    if (state.mode === "mom" && ok(snap.sadiff)) extra.push(snap.sadiff);
+    if (state.mode === "yoy" && ok(snap.resid)) extra.push(snap.resid);
+    const d = decFor(snap.rows.map(r => r.contrib).concat(extra));
+    const val = r => ok(r.contrib) ? r.contrib : -Infinity;
+    const restRow = snap.rows.find(r => r.rest);
+    const list = snap.rows.filter(r => !r.rest).sort(state.sort === "contrib" ? (a, b) => val(b) - val(a) : (a, b) => a.order - b.order);
+    const max = Math.max(...snap.rows.map(r => ok(r.contrib) ? Math.abs(r.contrib) : 0), ...extra.map(Math.abs), 1e-12);
+    $("ledger-title").innerHTML = `${monthLabel(state.t)} · ${esc(label(state.node))}${snap.custom ? "各項目" : " 底下各項目"}<em>對${indexWord()}${modeWord()}的貢獻，百分點</em>`;
+    const head = `<div class="row head" role="row"><span role="columnheader">項目</span><span class="num c-w" role="columnheader" title="上月相對重要性，和 BLS 新聞稿相同口徑">相對重要性</span><span class="num c-chg" role="columnheader">${modeWord()}</span><span role="columnheader" aria-hidden="true"></span><span class="num" role="columnheader">貢獻</span></div>`;
+    const barOf = (v, color, cls) => {
+      if (!ok(v)) return "";
+      const half = Math.abs(v) / max * 50;
+      return v >= 0 ? `<i class="pos ${cls || ""}" style="left:50%;width:${half}%;${color ? `background:${color}` : ""}"></i>`
+        : `<i class="neg ${cls || ""}" style="left:${50 - half}%;width:${half}%;${color ? `background:${color}` : ""}"></i>`;
+    };
+    const fmtC = c => ok(c) ? signed(c, state.mode === "yoy" ? 1 : 2) + "%" : "—";
+    const rowHtml = r => {
+      const color = plan.map.get(r.id);
+      const off = hiddenSet().has(r.id);
+      const sub = `<span class="en">${esc(r.en)}</span>${snap.custom && !r.rest ? `<span class="en"> · </span>${esc(pickCode(r.id))}` : r.drill ? `<span class="en"> · </span>${kidsOf(r.id).length} 個子項` : ""}${off ? " · 圖上已併入「其他」" : ""}${flagHtml(r.flag, r.noSA)}`;
+      return `<div class="row${r.drill ? " drillable" : ""}${off ? " muted" : ""}" role="row" ${r.drill ? `tabindex="0" data-id="${esc(r.id)}" aria-label="${snap.custom ? `到${openWhere(r.id)}查看` : "展開"} ${esc(r.name)}"` : ""}>
+        <span class="name" role="cell"><i style="background:${color}"></i><span>${esc(r.name)}<small>${sub}</small></span>${r.drill ? '<span class="chev" aria-hidden="true">›</span>' : ""}</span>
+        <span class="num dim c-w" role="cell">${fmtWeight(r.weight)}</span>
+        <span class="num dim c-chg" role="cell">${fmtC(r.change)}</span>
+        <span class="bar" role="cell" aria-hidden="true">${barOf(r.contrib, color)}</span>
+        <span class="num${ok(r.contrib) ? "" : " na"}" role="cell">${ok(r.contrib) ? signed(r.contrib, d) : "—"}</span>
+      </div>`;
+    };
+    const body = snap.custom && !customSel.length ? `<div class="row" role="row"><span class="name" role="cell"><span>還沒有選擇項目</span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span role="cell"></span><span class="num" role="cell"></span></div>` : list.map(rowHtml).join("");
+    const nm = esc(label(state.node));
+    let foot = "";
+    if (restRow) foot += rowHtml(restRow);
+    if (snap.gap) foot += `<div class="row resid" role="row"><span class="name" role="cell"><span>${esc(snap.gap)}</span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span role="cell"></span><span class="num" role="cell"></span></div>`;
+    if (state.mode === "mom" && snap.kind !== "sum") {
+      foot += `<div class="row resid" role="row"><span class="name" role="cell"><i class="hatch"></i><span>季調差異<small>季調後的子項加總和${snap.isRoot ? "總指數" : "這一層"}季調月增率貢獻的差額；沒有季調序列的子項會把季節波動帶進差額</small></span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span class="bar" role="cell" aria-hidden="true">${barOf(snap.sadiff, null, "hatch")}</span><span class="num dim" role="cell">${ok(snap.sadiff) ? signed(snap.sadiff, d) : "—"}</span></div>`;
+    }
+    if (state.mode === "yoy" && snap.isRoot) {
+      foot += `<div class="row resid" role="row"><span class="name" role="cell"><i class="ring"></i><span>計算差異<small>BLS 官方年增率與各項貢獻加總的差異</small></span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span role="cell"></span><span class="num dim" role="cell">${ok(snap.resid) ? signed(snap.resid, d) : "—"}</span></div>`;
+    }
+    const offRow = snap.custom && !state.customOnly;
+    const totName = snap.custom && state.customOnly ? "所選項目合計" : snap.isRoot ? `${indexWord()}（BLS 官方${state.mode === "mom" ? "，季調" : ""}）` : snap.noOwn ? `${nm} 合計<small>此層沒有官方季調數字，總計為子項加總</small>` : state.mode === "mom" ? `${nm}（自身季調）` : `${nm} 合計`;
+    const totVal = snap.isRoot ? snap.headline : snap.custom ? snap.selSum : snap.total;
+    const totW = offRow ? 100 : snap.nodeWeight;
+    const totC = offRow ? pctChange(state.mode === "yoy" ? OFF_NSA : DATA.official.cpi.sa, state.t, lag()) : snap.nodeChange;
+    foot += `<div class="row total" role="row"><span class="name" role="cell"><span>${totName}</span></span><span class="num c-w" role="cell">${fmtWeight(totW)}</span><span class="num c-chg" role="cell">${fmtC(totC)}</span><span role="cell"></span><span class="num" role="cell">${ok(totVal) ? signed(totVal, snap.isRoot ? 2 : d) : "—"}</span></div>`;
+    $("ledger").innerHTML = head + body + foot;
+  }
+  const openRow = id => state.index === "custom" ? openPick(id) : drillTo(id);
+  $("ledger").addEventListener("click", e => { const r = e.target.closest(".row.drillable"); if (r) openRow(r.dataset.id); });
+  $("ledger").addEventListener("keydown", e => {
+    const r = e.target.closest(".row.drillable");
+    if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openRow(r.dataset.id); }
+  });
+
+  const crumbLabel = id => id === "G" ? "通用分類" : id === CUSTOM ? "自訂" : id === V().root ? indexWord() : label(id);
+  function renderChrome(plan) {
+    const path = pathTo(state.node);
+    $("crumbs").innerHTML = path.map((id, k) => k === path.length - 1
+      ? `<span class="here" aria-current="page">${esc(crumbLabel(id))}</span>`
+      : `<button type="button" data-id="${esc(id)}">${esc(crumbLabel(id))}</button><span class="sep" aria-hidden="true">›</span>`).join("");
+    const custom = state.index === "custom";
+    $("chart-title").innerHTML = `${esc(label(state.node))}${custom ? "各項目的貢獻" : " 底下各項目的貢獻"}<em>對${indexWord()}${modeWord()}，百分點</em>`;
+    const anyDrill = segMeta.some(s => s.drill);
+    $("chart-hint").textContent = custom ? "點色塊會切到該項所在的檢視，點空白處切換月份，點圖例可隱藏項目" : anyDrill ? "點色塊往下展開，點空白處切換月份，點圖例可隱藏項目" : "這一層都是最細項目；點柱子切換月份，點圖例可隱藏項目";
+    const kids = kidsOf(state.node).filter(k => k !== REST), hid = hiddenSet();
+    const parts = [];
+    if (levelHasSadiff) parts.push(`<span class="lg-static" title="季調後的子項加總和這一層自己的季調月增率貢獻的差額；不能隱藏"><i class="hatch"></i>季調差異</span>`);
+    const other = segMeta.find(s => s.key === "other");
+    if (other) parts.push(`<span class="lg-static"><i style="background:var(--other)"></i>${esc(other.name)}</span>`);
+    for (const k of [...kids].reverse()) {
+      if (plan.folded.has(k)) continue;
+      const on = !hid.has(k);
+      parts.push(`<button type="button" class="lg" data-key="${esc(k)}" aria-pressed="${on}" title="${on ? "點一下隱藏，併入「其他」" : "點一下重新顯示"}"><i style="background:${plan.map.get(k)}"></i>${esc(label(k))}</button>`);
+    }
+    const atRoot = state.node === V().root;
+    const lineName = custom && state.customOnly ? "所選項目合計" : atRoot ? `${indexWord()} ${modeWord()}（BLS 官方）` : levelNoOwn || state.mode === "yoy" ? `${label(state.node)}的貢獻合計` : `${label(state.node)}的貢獻（自身季調）`;
+    parts.push(`<button type="button" class="lg" data-key="line" aria-pressed="${lineShown()}" title="點一下隱藏或顯示總計線${levelNoOwn ? "。此層沒有官方季調數字，總計為子項加總" : ""}"><i class="line-key"></i>${esc(lineName)}</button>`);
+    if (hid.size || !lineShown()) parts.push(`<button type="button" class="lg-reset" id="lg-reset">全部顯示</button>`);
+    $("legend").innerHTML = parts.join("");
+  }
+  function toggleItem(key) {
+    if (key === "line") {
+      const k = levelKey();
+      if (lineOffByLevel.has(k)) lineOffByLevel.delete(k); else lineOffByLevel.add(k);
+    } else {
+      const hid = hiddenSet();
+      if (hid.has(key)) hid.delete(key); else hid.add(key);
+    }
+    render();
+  }
+  $("legend").addEventListener("click", e => {
+    if (e.target.closest("#lg-reset")) { hiddenSet().clear(); lineOffByLevel.delete(levelKey()); render(); return; }
+    const b = e.target.closest("button.lg");
+    if (b) toggleItem(b.dataset.key);
+  });
+
+  // ---------- 下載圖表（PNG、300 dpi；所有設定只用在下載的圖片） ----------
+  const view = () => state.index;
+  const PRESETS = [
+    { id: "half", label: "半欄 8.5 × 5.2 公分", wcm: 8.5, hcm: 5.2, file: "半欄" },
+    { id: "full", label: "整欄 16 × 9 公分", wcm: 16, hcm: 9, file: "整欄" },
+  ];
+  const DPI = 300;
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  // 在 PNG 裡寫入解析度（pHYs），Word 插入時就會自動用設定的公分尺寸
+  function withDpi(png, dpi) {
+    const ppm = Math.round(dpi / 0.0254);
+    const chunk = new Uint8Array(21), dv = new DataView(chunk.buffer);
+    dv.setUint32(0, 9);
+    chunk.set([0x70, 0x48, 0x59, 0x73], 4);
+    dv.setUint32(8, ppm); dv.setUint32(12, ppm); chunk[16] = 1;
+    dv.setUint32(17, crc32(chunk.subarray(4, 17)));
+    const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    let pos = 8, insertAt = -1;
+    while (pos + 8 <= png.length) {
+      const len = view.getUint32(pos), type = String.fromCharCode(...png.subarray(pos + 4, pos + 8));
+      if (type === "pHYs") {                    // 已經有解析度設定：直接覆寫
+        const out = png.slice();
+        out.set(chunk.subarray(8, 21), pos + 8);
+        return out;
+      }
+      if (type === "IHDR") insertAt = pos + 12 + len;
+      if (type === "IDAT" || type === "IEND") break;
+      pos += 12 + len;
+    }
+    if (insertAt < 0) return png;
+    const out = new Uint8Array(png.length + 21);
+    out.set(png.subarray(0, insertAt), 0);
+    out.set(chunk, insertAt);
+    out.set(png.subarray(insertAt), insertAt + 21);
+    return out;
+  }
+  function exportFileName() {
+    if (state.index === "growth") {
+      const [ga, gz] = rangeBounds();
+      return `CPI_Driver_漲幅走勢_${gMeasureWord()}_${DATA.months[ga]}_${DATA.months[gz]}_${preset().file}.png`.replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, "");
+    }
+    const view = { cpi: "CPI", core: "核心CPI", general: "通用分類", custom: "自訂" }[state.index];
+    const [a, z] = rangeBounds();
+    const raw = `CPI_Driver_${view}_${label(state.node)}_${modeWord()}_${DATA.months[a]}_${DATA.months[z]}_${preset().file}.png`;
+    return raw.replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, "");
+  }
+  // ---------- 下載設定：只改下載圖片上的文字，網站上的名稱不變 ----------
+  const CJK = '"Microsoft JhengHei", "微軟正黑體", "PingFang TC", "Noto Sans TC", sans-serif';
+  const NUM = '"Times New Roman", Times, "Noto Serif", serif';
+  const INK = "#1A1A1A", AXIS = "#7F7F7F", TEXT2 = "#404040";
+  const AUTO_SIZES = [9, 8.5, 8, 7.5, 7, 6.5, 6];   // 「自動」由大到小試，圖例不超過圖高 28% 就採用
+  const NAMES_KEY = "cpi-driver-export-names", FONT_KEY = "cpi-driver-export-font", COLORS_KEY = "cpi-driver-export-colors";
+  const FONT_Y_KEY = "cpi-driver-export-font-y", FONT_X_KEY = "cpi-driver-export-font-x";
+  const PRESET_KEY = "cpi-driver-export-size", ALIGN_KEY = "cpi-driver-export-legend-align";
+  const GRID = "#D9D9D9";                                     // 與 Excel 預設格線相同的淡灰色
+  let customColors = {};
+  try { customColors = JSON.parse(localStorage.getItem(COLORS_KEY) || "{}") || {}; } catch (e) { customColors = {}; }
+  const saveColors = () => { try { localStorage.setItem(COLORS_KEY, JSON.stringify(customColors)); } catch (e) {} };
+  // 季調差異預設是灰色斜線（不用總計線的黑色，避免混在一起）
+  const defaultColor = slot => slot === "line" ? INK : slot === "other" || slot === SADIFF ? OTHER_HEX : CORP[slot - 1] || OTHER_HEX;
+  // 下載圖的顏色只能從程式預設的色票挑：公司 9 色、亮青綠、「其他」的灰色、總計線的黑色
+  const PALETTE_NAMES = ["深藍", "橘", "深綠", "天藍", "紫", "綠", "青綠", "粉紅", "紅"];
+  const PALETTE = [...CORP.map((h, i) => [h, PALETTE_NAMES[i]]), ["#009E96", "亮青綠"], [OTHER_HEX, "灰"], [INK, "黑"]];
+  const inPalette = c => typeof c === "string" && PALETTE.some(([h]) => h.toLowerCase() === c.toLowerCase());
+  const exportColor = slot => inPalette(customColors[slot]) ? customColors[slot] : defaultColor(slot);   // 以前存的非色票顏色一律改回預設
+  let customNames = {};
+  try { customNames = JSON.parse(localStorage.getItem(NAMES_KEY) || "{}") || {}; } catch (e) { customNames = {}; }
+  // 字體大小：圖例、Y 軸、X 軸分開設定；「自動」時圖例依版面挑大小，兩軸比圖例小 0.5 點
+  const FONT_SIZES = ["6", "7", "8", "9", "10", "11", "12", "14"];
+  const loadFont = k => { let v = "auto"; try { v = localStorage.getItem(k) || "auto"; } catch (e) {} return FONT_SIZES.includes(v) ? v : "auto"; };
+  let fontChoice = loadFont(FONT_KEY), fontY = loadFont(FONT_Y_KEY), fontX = loadFont(FONT_X_KEY);
+  // 尺寸與圖例位置：記在瀏覽器裡
+  let presetId = "half", legendAlign = "left";
+  try { presetId = localStorage.getItem(PRESET_KEY) || "half"; legendAlign = localStorage.getItem(ALIGN_KEY) === "center" ? "center" : "left"; } catch (e) {}
+  if (!PRESETS.some(p => p.id === presetId)) presetId = "half";
+  const preset = () => PRESETS.find(p => p.id === presetId);
+  // Y 軸範圍：只用在下載的圖片；貢獻圖與漲幅走勢、年增率與月增率分開記，重新整理後恢復自動
+  const yRange = { cyoy: [null, null], cmom: [null, null], gyoy: [null, null], gmom: [null, null] };
+  const yKey = () => (view() === "growth" ? "g" : "c") + state.mode;
+  // X 軸間隔：只用在下載的圖片，重新整理後恢復自動；手動時每 1～12 個月標一次，從期間內第一個 1 月起算
+  let xStep = "auto";
+  const saveNames = () => { try { localStorage.setItem(NAMES_KEY, JSON.stringify(customNames)); } catch (e) {} };
+  const nameKey = (id, def) => `${id}|${def}`;
+  function exportName(id, def) {
+    const v = customNames[nameKey(id, def)];
+    return v && v.trim() ? v.trim() : def;
+  }
+  const lineDefault = () => view() === "custom" && state.customOnly ? "所選項目合計"
+    : state.node === V().root ? `${indexWord()}${modeWord()}`
+    : levelHasSadiff ? `${label(state.node)}（自身季調）` : `${label(state.node)}合計`;
+  // 斜線填色（季調差異）：白底加斜線，線的顏色用色票選的顏色
+  const hatchCache = new Map();
+  function hatchFill(g, color, pt) {
+    const key = `${color}|${pt}`;
+    if (!hatchCache.has(key)) {
+      const p = Math.max(4, Math.round(2.6 * pt)), c = document.createElement("canvas");
+      c.width = c.height = p;
+      const h = c.getContext("2d");
+      h.fillStyle = "#FFFFFF"; h.fillRect(0, 0, p, p);
+      h.strokeStyle = color; h.lineWidth = 1.1 * pt; h.lineCap = "square";
+      h.beginPath();
+      for (const o of [-p, 0, p]) { h.moveTo(o, p); h.lineTo(o + p, 0); }
+      h.stroke();
+      hatchCache.set(key, c);
+    }
+    return g.createPattern(hatchCache.get(key), "repeat");
+  }
+  // 斜線色塊外加一圈細框，和白底分開
+  function hatchRect(g, color, pt, x, y, w, h) {
+    g.fillStyle = hatchFill(g, color, pt); g.fillRect(x, y, w, h);
+    g.strokeStyle = color; g.lineWidth = 0.5 * pt; g.strokeRect(x + 0.25 * pt, y + 0.25 * pt, Math.max(0, w - 0.5 * pt), Math.max(0, h - 0.5 * pt));
+  }
+
+  // 依字體大小排出圖例（自動換行），回傳各列位置與總高度
+  function layoutLegend(g, items, fpt, pxW, pt) {
+    const fs = fpt * pt;
+    const L = {
+      fpt, font: `700 ${fs}px ${CJK}`,
+      sw: fpt * 0.85 * pt, sh: fpt * 0.6 * pt, lineW: fpt * 1.5 * pt,
+      gapIn: fpt * 0.3 * pt, gapOut: fpt * 0.85 * pt, rowH: fpt * 1.35 * pt,
+      padX: 2 * pt, top0: 1.5 * pt, rows: [[]],
+    };
+    g.font = L.font;
+    let x = L.padX;
+    for (const it of items) {
+      const mark = it.kind === "line" ? L.lineW : L.sw;
+      const w = mark + L.gapIn + g.measureText(it.name).width;
+      if (L.rows[L.rows.length - 1].length && x + w > pxW - L.padX) { L.rows.push([]); x = L.padX; }
+      L.rows[L.rows.length - 1].push({ ...it, x, mark, w });
+      x += w + L.gapOut;
+    }
+    if (legendAlign === "center") {                // 圖例置中：每一列各自置中
+      for (const row of L.rows) {
+        if (!row.length) continue;
+        const last = row[row.length - 1], shift = (pxW - 2 * L.padX - (last.x + last.w - L.padX)) / 2;
+        for (const it of row) it.x += shift;
+      }
+    }
+    L.height = L.top0 + L.rows.length * L.rowH;
+    return L;
+  }
+
+  // 下載圖的共用版面：畫布、圖例、Y 軸刻度與格線；回傳畫柱子與折線需要的座標換算
+  // items：圖例項目；dlo、dhi：資料的最小、最大值；n：月份數
+  function exportBase(items, dlo, dhi, n) {
+    const P = preset();
+    const pxW = Math.round(P.wcm / 2.54 * DPI), pxH = Math.round(P.hcm / 2.54 * DPI);
+    const pt = DPI / 72;                                          // 1 點 = 4.17 像素
+    const cv = document.createElement("canvas");
+    cv.width = pxW; cv.height = pxH;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#FFFFFF"; g.fillRect(0, 0, pxW, pxH);
+
+    // 圖例字體：自動時挑最大、且圖例不超過圖高 28% 的大小；手動時照選擇
+    let L;
+    if (fontChoice === "auto") {
+      for (const f of AUTO_SIZES) { L = layoutLegend(g, items, f, pxW, pt); if (L.height <= pxH * 0.28) break; }
+    } else {
+      L = layoutLegend(g, items, +fontChoice, pxW, pt);
+    }
+    const axisAuto = Math.max(6, L.fpt - 0.5);
+    const yPt = fontY === "auto" ? axisAuto : +fontY, xPt = fontX === "auto" ? axisAuto : +fontX;
+
+    g.textBaseline = "middle"; g.textAlign = "left";
+    L.rows.forEach((row, r) => {
+      const cy = L.top0 + r * L.rowH + L.rowH / 2;
+      for (const it of row) {
+        if (it.kind === "box") { g.fillStyle = it.color; g.fillRect(it.x, cy - L.sh / 2, L.sw, L.sh); }
+        else if (it.kind === "hatch") hatchRect(g, it.color, pt, it.x, cy - L.sh / 2, L.sw, L.sh);
+        else { g.strokeStyle = it.color; g.lineWidth = 1.5 * pt; g.beginPath(); g.moveTo(it.x, cy); g.lineTo(it.x + L.lineW, cy); g.stroke(); }
+        g.fillStyle = INK; g.font = L.font;
+        g.fillText(it.name, it.x + it.mark + L.gapIn, cy);
+      }
+    });
+
+    // 版面：圖例下方留空，再放圖；底部留給月份文字（依兩軸字體大小自動調整）
+    const xOff = Math.max(0.65 * yPt, 0.4 * xPt);                 // 月份文字離圖底的距離，留空間給最下面的 Y 軸數字
+    const top = L.height + Math.max(0.45 * L.fpt, 0.6 * yPt) * pt;
+    const bottom = pxH - 1 * pt - (xOff + 1.05 * xPt) * pt;
+    const ph = bottom - top;
+
+    // 座標範圍：自動時依資料，手動時照使用者輸入；刻度數量依圖高與字體大小決定，避免數字疊在一起
+    const [uLo, uHi] = yRange[yKey()];
+    const manualLo = uLo !== null, manualHi = uHi !== null;
+    const maxTicks = Math.max(2, Math.floor(ph / (yPt * pt * 1.5)) + 1);
+    const nextNice = st => { const mag = Math.pow(10, Math.floor(Math.log10(st) + 1e-9)), n = Math.round(st / mag); return (n < 2 ? 2 : n < 5 ? 5 : 10) * mag; };
+    const pad = (dhi - dlo || 0.01) * 0.04;
+    let lo = manualLo ? uLo : dlo < 0 ? dlo - pad : 0, hi = manualHi ? uHi : dhi + pad;
+    if (hi <= lo) hi = lo + (Math.abs(lo) || 1) * 0.1;
+    const tickCount = st => Math.floor(hi / st + 1e-6) - Math.ceil(lo / st - 1e-6) + 1;
+    let step = niceStep(hi - lo);
+    for (let guard = 0; guard < 12 && tickCount(step) > maxTicks; guard++) step = nextNice(step);
+    // 兩端對齊到整數刻度；若會浪費太多高度（超過 12%），就停在資料邊緣；手動設定的那一端不動
+    const span = hi - lo, loT = Math.floor(lo / step - 1e-6) * step, hiT = Math.ceil(hi / step - 1e-6) * step;
+    if (!manualLo && lo - loT <= span * 0.12) lo = loT;
+    if (!manualHi && hiT - hi <= span * 0.12) hi = hiT;
+    const ticks = [];
+    for (let v = Math.ceil(lo / step - 1e-6) * step; v <= hi + step * 1e-6; v += step) ticks.push(Math.abs(v) < step * 1e-6 ? 0 : v);
+    const tickDec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    const fmtY = v => v.toFixed(tickDec) + "%";
+    const yFont = `${yPt * pt}px ${NUM}`, xFont = `${xPt * pt}px ${NUM}`;
+    g.font = yFont;
+    let yLabelW = 0;
+    for (const v of ticks) yLabelW = Math.max(yLabelW, g.measureText(fmtY(v)).width);
+
+    const plot = { l: L.padX + yLabelW + 0.4 * yPt * pt, r: pxW - 4 * pt, t: top, b: bottom };
+    const pw = plot.r - plot.l;
+    const Y = v => plot.t + (hi - v) / (hi - lo) * ph;
+    const band = pw / n;
+    const cx = i => plot.l + band * i + band / 2;
+
+    // Y 軸刻度與淡灰色橫向格線（仿 Excel，畫在柱子後面；0% 另畫較深的基準線）
+    g.fillStyle = TEXT2; g.textAlign = "right"; g.textBaseline = "middle";
+    for (const v of ticks) g.fillText(fmtY(v), plot.l - 0.4 * yPt * pt, Y(v));
+    g.strokeStyle = GRID; g.lineWidth = 0.75 * pt;
+    for (const v of ticks) {
+      if (v === 0) continue;
+      const yy = Math.round(Y(v)) + 0.5;
+      g.beginPath(); g.moveTo(plot.l, yy); g.lineTo(plot.r, yy); g.stroke();
+    }
+    return { cv, g, pt, pxW, pxH, L, yPt, xPt, xOff, xFont, plot, ph, Y, band, cx, lo, hi, manual: manualLo || manualHi };
+  }
+  // 手動設定範圍時，超出範圍的柱子與線截掉（回傳 true 表示已設定裁切，畫完要 restore）
+  function exportClip(B, extra) {
+    if (!B.manual) return false;
+    B.g.save();
+    B.g.beginPath(); B.g.rect(B.plot.l - extra, B.plot.t, B.plot.r - B.plot.l + 2 * extra, B.ph); B.g.clip();
+    return true;
+  }
+  // 零線（範圍含 0 時）；範圍不含 0 時，exportEdge 在圖的底部（或頂部）畫軸線
+  function exportZero(B) {
+    const { g, pt, plot, Y, lo, hi } = B;
+    if (lo > 0 || hi < 0) return;
+    g.strokeStyle = AXIS; g.lineWidth = 0.75 * pt;
+    g.beginPath(); g.moveTo(plot.l, Math.round(Y(0)) + 0.5); g.lineTo(plot.r, Math.round(Y(0)) + 0.5); g.stroke();
+  }
+  function exportEdge(B) {
+    const { g, pt, plot, lo, hi } = B;
+    if (lo <= 0 && hi >= 0) return;
+    g.strokeStyle = AXIS; g.lineWidth = 0.75 * pt;
+    const yy = Math.round(lo > 0 ? plot.b : plot.t) + 0.5;
+    g.beginPath(); g.moveTo(plot.l, yy); g.lineTo(plot.r, yy); g.stroke();
+  }
+  // X 軸月份（YYYY/M），依字體大小自動挑選間隔避免重疊
+  function exportXLabels(B, ts) {
+    const { g, pt, xPt, xOff, xFont, band, cx, plot, pxW } = B;
+    g.font = xFont; g.fillStyle = TEXT2; g.textBaseline = "top";
+    const lab = t => { const [yy, mm] = DATA.months[t].split("-"); return `${yy}/${+mm}`; };
+    const need = g.measureText("2026/12").width + 0.8 * xPt * pt;
+    const every = [1, 2, 3, 4, 6, 8, 12, 24, 36, 60].find(k => k * band >= need) || 120;
+    B.xAuto = every;
+    const draw = i => {
+      const text = lab(ts[i]), w = g.measureText(text).width;
+      let xx = cx(i), align = "center";
+      if (xx - w / 2 < 0) { xx = 0; align = "left"; }
+      else if (xx + w / 2 > pxW) { xx = pxW; align = "right"; }
+      g.textAlign = align;
+      g.fillText(text, xx, plot.b + xOff * pt);
+    };
+    if (xStep === "auto") {                        // 自動：從第一個月開始，挑不會擠在一起的最小間隔
+      for (let i = 0; i < ts.length; i += every) draw(i);
+      return;
+    }
+    // 手動：從期間內第一個 1 月起算，每 k 個月標一次（期間內沒有 1 月時，從第一個月那年的 1 月起算）。
+    // 1、2、3、4、6、12 個月能整除一年，標籤每年都落在固定月份，例如每 3 個月是 1、4、7、10 月；
+    // 5、7、8、9、10、11 個月無法每年固定，從第一個 1 月往前、往後每 k 個月標一次。
+    const k = +xStep;
+    B.xCrowded = k * band < need;
+    const abs = t => { const [yy, mm] = DATA.months[t].split("-"); return +yy * 12 + +mm - 1; };
+    const jan = ts.find(t => DATA.months[t].endsWith("-01"));
+    const anchor = jan !== undefined ? abs(jan) : Math.floor(abs(ts[0]) / 12) * 12;
+    ts.forEach((t, i) => { if (((abs(t) - anchor) % k + k) % k === 0) draw(i); });
+  }
+  const exportResult = B => ({ cv: B.cv, legendPt: B.L.fpt, yPt: B.yPt, xPt: B.xPt, share: B.L.height / B.pxH, plotShare: B.ph / B.pxH, pxW: B.pxW, pxH: B.pxH, lo: B.lo, hi: B.hi, xAuto: B.xAuto, xCrowded: !!B.xCrowded });
+
+  function drawExport() {
+    if (view() === "growth") return drawGrowthExport();
+    // 圖例項目：顯示中的項目＋灰色「其他」＋總計線，文字用下載專用的名稱
+    const items = segMeta.map(s => ({ name: exportName(s.id, s.def), color: exportColor(s.slot), kind: s.hatch ? "hatch" : "box" }));
+    if (lineShown()) items.push({ name: exportName("line", lineDefault()), color: exportColor("line"), kind: "line" });
+
+    // 資料範圍：正值、負值分別堆疊的最大高度，以及總計線
+    let dlo = 0, dhi = 0;
+    for (const p of series) {                       // 沒有數字的月份（p.gap）沒有柱子、總計是 null
+      let ps = 0, ng = 0;
+      p.vals.forEach(v => v >= 0 ? ps += v : ng += v);
+      dhi = Math.max(dhi, ps); dlo = Math.min(dlo, ng);
+      if (lineShown() && ok(p.total)) { dhi = Math.max(dhi, p.total); dlo = Math.min(dlo, p.total); }
+    }
+    const B = exportBase(items, dlo, dhi, Math.max(1, series.length));
+    const { g, pt, Y, cx, band } = B;
+    const bw = Math.max(1, band * 0.6);
+    const clipped = exportClip(B, bw);
+
+    // 堆疊柱（正值往上、負值往下；色塊之間留一條細白線）
+    const gap = Math.max(1, Math.round(0.4 * pt));
+    series.forEach((p, i) => {
+      const x0 = cx(i) - bw / 2;
+      let up = 0, down = 0;
+      for (const s of segMeta) {
+        const v = p.vals.get(s.key) || 0;
+        if (!v) continue;
+        const a = v > 0 ? up : down, b = a + v;
+        let y0 = Y(Math.max(a, b)), y1 = Y(Math.min(a, b));
+        if (v > 0 ? up > 0 : down < 0) { if (v > 0) y1 -= gap; else y0 += gap; }
+        if (y1 > y0) {
+          if (s.hatch) hatchRect(g, exportColor(s.slot), pt, x0, y0, bw, y1 - y0);
+          else { g.fillStyle = exportColor(s.slot); g.fillRect(x0, y0, bw, y1 - y0); }
+        }
+        if (v > 0) up = b; else down = b;
+      }
+    });
+
+    exportZero(B);
+
+    // 總計折線
+    if (lineShown()) {
+      g.strokeStyle = exportColor("line"); g.lineWidth = 1.5 * pt; g.lineJoin = "round"; g.lineCap = "round";
+      g.beginPath();
+      let pen = false;                               // 沒有數字的月份斷開
+      series.forEach((p, i) => {
+        if (!ok(p.total)) { pen = false; return; }
+        const yy = Y(p.total);
+        if (pen) g.lineTo(cx(i), yy); else g.moveTo(cx(i), yy);
+        pen = true;
+      });
+      g.stroke();
+      series.forEach((p, i) => {                     // 前後都斷開的單一月份畫一個點
+        if (!ok(p.total) || (i > 0 && ok(series[i - 1].total)) || (i < series.length - 1 && ok(series[i + 1].total))) return;
+        g.fillStyle = exportColor("line"); g.beginPath(); g.arc(cx(i), Y(p.total), 1.2 * pt, 0, 2 * Math.PI); g.fill();
+      });
+    }
+    if (clipped) g.restore();
+    exportEdge(B);
+
+    exportXLabels(B, series.map(p => p.t));
+    return exportResult(B);
+  }
+
+  // ---------- 下載設定面板 ----------
+  const panel = $("export-panel");
+  let previewTimer = 0;
+  function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(updatePreview, 120); }
+  function updatePreview() {
+    const r = drawExport(), P = preset();
+    $("ex-img").src = r.cv.toDataURL("image/png");
+    $("ex-size").textContent = `實際尺寸 ${P.wcm} × ${P.hcm} 公分（${r.pxW} × ${r.pxH} 像素，${DPI} dpi）· 圖例 ${r.legendPt} 點、Y 軸 ${r.yPt} 點、X 軸 ${r.xPt} 點 · 圖例佔圖高 ${Math.round(r.share * 100)}%`;
+    const autoText = (id, on, v) => { const o = $(id).querySelector('option[value="auto"]'); if (o) o.textContent = on ? `自動（目前 ${v} 點）` : "自動"; };
+    autoText("ex-font", fontChoice === "auto", r.legendPt);
+    autoText("ex-font-y", fontY === "auto", r.yPt);
+    autoText("ex-font-x", fontX === "auto", r.xPt);
+    const [uLo, uHi] = yRange[yKey()];
+    const unit = view() === "growth" ? "%" : "百分點";
+    $("ex-yhint").textContent = `${uLo === null && uHi === null ? "目前自動" : "目前手動"}：${r.lo.toFixed(2)} 至 ${r.hi.toFixed(2)}（${unit}）。只影響下載的圖片；年增率、月增率分開記，重新整理網頁後恢復自動。`;
+    const xo = $("ex-xstep").querySelector('option[value="auto"]');
+    if (xo) xo.textContent = xStep === "auto" ? `自動（目前每 ${r.xAuto} 個月）` : "自動";
+    const msgs = [];
+    if (r.share > 0.4 || r.plotShare < 0.4) msgs.push(`圖例佔了圖片高度的 ${Math.round(r.share * 100)}%，圖表會變得很小。建議改小字體、縮短圖例名稱，或改用整欄尺寸。`);
+    if (r.xCrowded) msgs.push(`X 軸每 ${xStep} 個月標一次會太擠，月份文字可能重疊。建議改大間隔、縮小 X 軸字體，或改用整欄尺寸。`);
+    const warn = $("ex-warn");
+    warn.textContent = msgs.join(" ");
+    warn.hidden = !msgs.length;
+  }
+  // 尺寸、字體、圖例位置、Y 軸範圍的控制項（貢獻圖與漲幅走勢共用）
+  function syncExportOptions() {
+    closePalette();
+    $("ex-preset").innerHTML = PRESETS.map(p => `<button type="button" id="ex-p-${p.id}" data-preset="${p.id}" aria-pressed="${p.id === presetId}">${p.label}</button>`).join("");
+    $("ex-legend-align").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.align === legendAlign)));
+    $("ex-font").value = fontChoice;
+    $("ex-font-y").value = fontY;
+    $("ex-font-x").value = fontX;
+    $("ex-xstep").value = xStep;
+    const [uLo, uHi] = yRange[yKey()];
+    $("ex-ymin").value = uLo === null ? "" : uLo;
+    $("ex-ymax").value = uHi === null ? "" : uHi;
+  }
+  const swatchBg = slot => slot === SADIFF ? `repeating-linear-gradient(135deg, ${exportColor(slot)} 0 2px, #FFFFFF 2px 4.5px)` : exportColor(slot);
+  const colorBtn = (id, slot, on, label) => `<button type="button" class="ex-color" id="${id}" data-slot="${slot}" style="background:${swatchBg(slot)}" ${on ? "" : "disabled"} aria-haspopup="dialog" aria-expanded="false" aria-label="${label}，點一下選色"></button>`;
+  function renderExportPanel() {
+    if (view() === "growth") return renderGrowthExportPanel();
+    const focusId = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.id : null;
+    syncExportOptions();
+    const plan = colorPlan(state.node), hid = hiddenSet();
+    const rows = [];
+    for (const k of kidsOf(state.node)) {
+      if (plan.folded.has(k)) continue;                // 併入「其他」的項目（含自訂組合的未選項目）
+      const on = !hid.has(k), def = label(k);
+      rows.push(`<div class="ex-row${on ? "" : " off"}">
+        <input type="checkbox" id="ex-show-${esc(k)}" data-key="${esc(k)}" ${on ? "checked" : ""} aria-label="在圖上顯示 ${esc(def)}">
+        ${colorBtn(`ex-color-${esc(k)}`, plan.slot.get(k), on, `${esc(def)} 在下載圖上的顏色（第 ${plan.slot.get(k)} 色）`)}
+        <input type="text" id="ex-name-${esc(k)}" data-id="${esc(k)}" data-def="${esc(def)}" value="${esc(exportName(k, def))}" ${on ? "" : "disabled"} aria-label="${esc(def)} 在下載圖上的名稱">
+      </div>`);
+    }
+    const other = segMeta.find(s => s.key === "other");
+    if (other) rows.push(`<div class="ex-row">
+        <span class="ex-spacer"></span>${colorBtn("ex-color-other", "other", true, "「其他」在下載圖上的顏色")}
+        <input type="text" id="ex-name-other" data-id="other" data-def="其他" value="${esc(exportName("other", "其他"))}" aria-label="「其他」在下載圖上的名稱">
+      </div>`);
+    if (segMeta.some(s => s.hatch)) rows.push(`<div class="ex-row">
+        <span class="ex-spacer"></span>${colorBtn("ex-color-sadiff", SADIFF, true, "季調差異在下載圖上的顏色（斜線）")}
+        <input type="text" id="ex-name-sadiff" data-id="${SADIFF}" data-def="季調差異" value="${esc(exportName(SADIFF, "季調差異"))}" aria-label="季調差異在下載圖上的名稱（不能隱藏）" title="季調差異不能隱藏，隱藏後柱子不會加總成總計線">
+      </div>`);
+    const ld = lineDefault();
+    rows.push(`<div class="ex-row${lineShown() ? "" : " off"}">
+        <input type="checkbox" id="ex-show-line" data-key="line" ${lineShown() ? "checked" : ""} aria-label="在圖上顯示總計線">
+        ${colorBtn("ex-color-line", "line", lineShown(), "總計線在下載圖上的顏色")}
+        <input type="text" id="ex-name-line" data-id="line" data-def="${esc(ld)}" value="${esc(exportName("line", ld))}" ${lineShown() ? "" : "disabled"} aria-label="總計線在下載圖上的名稱">
+      </div>`);
+    $("ex-items").innerHTML = rows.join("");
+    if (focusId && $(focusId)) $(focusId).focus();
+    updatePreview();
+  }
+
+  // 色票彈出框：只能選程式預設的顏色
+  let paletteBtn = null;
+  const slotVal = slot => isNaN(+slot) ? slot : +slot;
+  function closePalette() {
+    const pal = $("ex-palette");
+    if (pal.hidden) return;
+    pal.hidden = true;
+    if (paletteBtn) paletteBtn.setAttribute("aria-expanded", "false");
+    paletteBtn = null;
+  }
+  function openPalette(btn) {
+    const pal = $("ex-palette"), cur = exportColor(slotVal(btn.dataset.slot)).toLowerCase();
+    pal.innerHTML = PALETTE.map(([h, n], i) => `<button type="button" class="ex-sw" id="ex-sw-${i}" data-pick="${h}" style="background:${h}" title="${n} ${h}" aria-label="${n} ${h}" aria-pressed="${h.toLowerCase() === cur}"></button>`).join("") +
+      `<button type="button" class="dl-btn ex-sw-reset" id="ex-sw-default" data-pick="default">改回這個位置的預設顏色</button>`;
+    pal.hidden = false;
+    paletteBtn = btn; btn.setAttribute("aria-expanded", "true");
+    // 色票放在色塊正下方（相對於下載設定欄位定位，頁面捲動時跟著一起移動）
+    const fr = pal.parentElement.getBoundingClientRect(), r = btn.getBoundingClientRect();
+    pal.style.left = Math.max(0, Math.min(r.left - fr.left, fr.width - pal.offsetWidth)) + "px";
+    pal.style.top = (r.bottom - fr.top + 6) + "px";
+    const on = pal.querySelector('[aria-pressed="true"]') || pal.querySelector(".ex-sw");
+    if (on) on.focus({ preventScroll: true });
+  }
+  function pickColor(hex) {
+    if (!paletteBtn) return;
+    const btn = paletteBtn, slot = btn.dataset.slot, def = defaultColor(slotVal(slot));
+    if (hex === "default" || hex.toLowerCase() === def.toLowerCase()) delete customColors[slot]; else customColors[slot] = hex;
+    saveColors();
+    btn.style.background = swatchBg(slotVal(slot));
+    closePalette();
+    btn.focus();
+    schedulePreview();
+  }
+  document.addEventListener("click", e => {
+    if (!paletteBtn) return;
+    if (!e.target.closest("#ex-palette") && e.target.closest(".ex-color") !== paletteBtn) closePalette();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && paletteBtn) { const b = paletteBtn; closePalette(); b.focus(); } });
+  window.addEventListener("resize", closePalette);
+
+  panel.addEventListener("click", e => {
+    const ps = e.target.closest("[data-preset]");
+    if (ps) { presetId = ps.dataset.preset; try { localStorage.setItem(PRESET_KEY, presetId); } catch (err) {} renderExportPanel(); return; }
+    const sw = e.target.closest("[data-pick]");
+    if (sw) { pickColor(sw.dataset.pick); return; }
+    const cb = e.target.closest("button.ex-color");
+    if (cb && !cb.disabled) { if (paletteBtn === cb) closePalette(); else openPalette(cb); return; }
+    const al = e.target.closest("[data-align]");
+    if (al) {
+      legendAlign = al.dataset.align;
+      try { localStorage.setItem(ALIGN_KEY, legendAlign); } catch (err) {}
+      $("ex-legend-align").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.align === legendAlign)));
+      updatePreview();
+      return;
+    }
+    if (e.target.closest("#ex-yauto")) { yRange[yKey()] = [null, null]; renderExportPanel(); }
+  });
+  panel.addEventListener("change", e => {
+    const cb = e.target.closest('input[type="checkbox"][data-key]');
+    if (cb) { toggleItem(cb.dataset.key); return; }
+    if (e.target.id === "ex-xstep") { xStep = e.target.value; updatePreview(); return; }   // 不記在瀏覽器裡
+    const fk = { "ex-font": FONT_KEY, "ex-font-y": FONT_Y_KEY, "ex-font-x": FONT_X_KEY }[e.target.id];
+    if (fk) {
+      const v = e.target.value;
+      if (e.target.id === "ex-font") fontChoice = v; else if (e.target.id === "ex-font-y") fontY = v; else fontX = v;
+      try { localStorage.setItem(fk, v); } catch (err) {}
+      updatePreview();
+    }
+  });
+  panel.addEventListener("input", e => {
+    const yi = { "ex-ymin": 0, "ex-ymax": 1 }[e.target.id];
+    if (yi !== undefined) {
+      const v = e.target.value.trim(), n = v === "" ? null : Number(v);
+      yRange[yKey()][yi] = n === null || !isFinite(n) ? null : n;
+      schedulePreview();
+      return;
+    }
+    const t = e.target.closest('input[type="text"][data-id]');
+    if (!t) return;
+    const key = nameKey(t.dataset.id, t.dataset.def), v = t.value.trim();
+    if (!v || v === t.dataset.def) delete customNames[key]; else customNames[key] = v;
+    saveNames();
+    schedulePreview();
+  });
+  $("ex-reset").addEventListener("click", () => {
+    panel.querySelectorAll('input[type="text"][data-id]').forEach(t => delete customNames[nameKey(t.dataset.id, t.dataset.def)]);
+    saveNames();
+    renderExportPanel();
+  });
+  $("ex-reset-colors").addEventListener("click", () => { customColors = {}; saveColors(); renderExportPanel(); });
+  $("ex-close").addEventListener("click", () => { panel.hidden = true; $("download").setAttribute("aria-expanded", "false"); $("download").focus(); });
+  $("download").addEventListener("click", () => {
+    const open = panel.hidden;
+    panel.hidden = !open;
+    $("download").setAttribute("aria-expanded", String(open));
+    if (open) { renderExportPanel(); panel.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+  });
+
+  async function downloadChart() {
+    const btn = $("ex-download");
+    btn.disabled = true; btn.textContent = "產生中…";
+    try {
+      try { await document.fonts.ready; } catch (e) {}
+      const { cv } = drawExport();
+      const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error("瀏覽器無法產生圖檔")), "image/png"));
+      const png = withDpi(new Uint8Array(await blob.arrayBuffer()), DPI);
+      const url = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = exportFileName();
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      btn.textContent = "已下載";
+    } catch (e) {
+      btn.textContent = "下載失敗，請再試一次";
+    } finally {
+      setTimeout(() => { btn.disabled = false; btn.textContent = "下載 PNG"; }, 1600);
+    }
+  }
+  $("ex-download").addEventListener("click", downloadChart);
+
+  function drawGrowthExport() {
+    const items = growthSel.map((s, k) => ({ name: exportName(`g${s.key}`, gLabel(s.key)), color: exportColor(k + 1), kind: s.type === "line" ? "line" : "box" }));
+    let dlo = 0, dhi = 0;
+    for (const p of gData) for (const v of p.vals) if (ok(v)) { dhi = Math.max(dhi, v); dlo = Math.min(dlo, v); }
+    const B = exportBase(items, dlo, dhi, Math.max(1, gData.length));
+    const { g, pt, Y, cx, band } = B;
+    const bars = growthSel.map((s, k) => s.type === "bar" ? k : -1).filter(k => k >= 0);
+    const gw = band * 0.7, bw = bars.length ? gw / bars.length : 0, gap = bars.length > 1 ? Math.max(1, Math.round(0.3 * pt)) : 0;
+    const clipped = exportClip(B, gw);
+    gData.forEach((p, i) => bars.forEach((k, j) => {
+      const v = p.vals[k];
+      if (!ok(v)) return;
+      const x0 = cx(i) - gw / 2 + j * bw;
+      const y0 = Y(Math.max(v, 0)), y1 = Y(Math.min(v, 0));
+      g.fillStyle = exportColor(k + 1);
+      g.fillRect(x0, y0, Math.max(1, bw - gap), Math.max(1, y1 - y0));
+    }));
+
+    exportZero(B);
+
+    growthSel.forEach((s, k) => {
+      if (s.type !== "line") return;
+      g.strokeStyle = exportColor(k + 1); g.lineWidth = 1.5 * pt; g.lineJoin = "round"; g.lineCap = "round";
+      g.beginPath();
+      let pen = false;
+      gData.forEach((p, i) => {
+        const v = p.vals[k];
+        if (!ok(v)) { pen = false; return; }
+        if (pen) g.lineTo(cx(i), Y(v)); else g.moveTo(cx(i), Y(v));
+        pen = true;
+      });
+      g.stroke();
+      gData.forEach((p, i) => {
+        const v = p.vals[k];
+        if (!ok(v) || (i > 0 && ok(gData[i - 1].vals[k])) || (i < gData.length - 1 && ok(gData[i + 1].vals[k]))) return;
+        g.fillStyle = exportColor(k + 1); g.beginPath(); g.arc(cx(i), Y(v), 1.2 * pt, 0, 2 * Math.PI); g.fill();
+      });
+    });
+    if (clipped) g.restore();
+    exportEdge(B);
+
+    exportXLabels(B, gData.map(p => p.t));
+    return exportResult(B);
+  }
+  function renderGrowthExportPanel() {
+    const focusId = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.id : null;
+    syncExportOptions();
+    $("ex-items").innerHTML = growthSel.length ? growthSel.map((s, k) => {
+      const def = gLabel(s.key);
+      return `<div class="ex-row">
+        <span class="ex-spacer"></span>${colorBtn(`ex-color-g${k}`, k + 1, true, `${esc(def)} 在下載圖上的顏色（第 ${k + 1} 色）`)}
+        <input type="text" id="ex-name-g${k}" data-id="g${s.key}" data-def="${esc(def)}" value="${esc(exportName(`g${s.key}`, def))}" aria-label="${esc(def)} 在下載圖上的名稱">
+      </div>`;
+    }).join("") : `<p class="hint">還沒有選擇指標。</p>`;
+    if (focusId && $(focusId)) $(focusId).focus();
+    updatePreview();
+  }
+
+
+  // ---------- 自訂組合面板：樹狀清單、已選清單 ----------
+  const cpExpanded = new Set([ROOT]);
+  function blockReason(id) {
+    if (customSel.includes(id)) return "";
+    if (ancestorsOf(id).some(a => customSel.includes(a))) return "已選上層";
+    if (customSel.some(s => ancestorsOf(s).includes(id))) return "已選子項";
+    const hit = customSel.find(s => (AGG.has(s) || AGG.has(id)) && overlaps(s, id));
+    if (hit !== undefined) return `與「${pickName(hit)}」重疊`;
+    if (customSel.length >= MAX_PICK) return `最多 ${MAX_PICK} 項`;
+    return "";
+  }
+  const hitText = (q, zh, en, code) => zh.toLowerCase().includes(q) || en.toLowerCase().includes(q) || code.toLowerCase() === q;
+  function treeRows(prefix, q, expanded, rowFn, skipRoot) {
+    let show = null;                                   // 搜尋時：符合的項目與它們的上層
+    if (q) {
+      show = new Set();
+      for (const n of DATA.nodes) {
+        if (hitText(q, n.zh, n.en, n.id)) { show.add(n.id); ancestorsOf(n.id).forEach(a => show.add(a)); }
+      }
+    }
+    const rows = [];
+    (function walk(id, depth) {
+      if (show && !show.has(id)) return;
+      const n = N.get(id), hasKids = n.kids.length > 0;
+      const open = hasKids && (show ? true : expanded.has(id));
+      if (!(skipRoot && id === ROOT)) rows.push(rowFn(id, depth, hasKids, open));
+      if (open) for (const k of n.kids) walk(k, skipRoot ? depth + (id === ROOT ? 0 : 1) : depth + 1);
+    })(ROOT, 0);
+    return rows;
+  }
+  function nodeRow(prefix, key, name, code, depth, hasKids, open, sel, why) {
+    return `<div class="cp-node" role="treeitem"${hasKids ? ` aria-expanded="${open}"` : ""} style="padding-left:${depth * 18}px">` +
+      (hasKids ? `<button type="button" class="cp-tog" id="${prefix}-tog-${esc(key)}" data-tog="${esc(key)}" aria-label="${open ? "收合" : "展開"} ${esc(name)}">${open ? "▾" : "▸"}</button>` : `<span class="cp-tog-sp"></span>`) +
+      `<label class="${why ? "blocked" : ""}" for="${prefix}-cb-${esc(key)}"><input type="checkbox" id="${prefix}-cb-${esc(key)}" data-key="${esc(key)}" ${sel ? "checked" : ""} ${why ? "disabled" : ""}><span>${esc(name)}</span><small>${why ? esc(why) + " · " : ""}${esc(code)}</small></label></div>`;
+  }
+  function renderTree() {
+    const box = $("cp-tree"), scroll = box.scrollTop;
+    const q = $("cp-search").value.trim().toLowerCase();
+    const rows = treeRows("cp", q, cpExpanded, (id, depth, hasKids, open) =>
+      nodeRow("cp", id, N.get(id).zh, id, depth, hasKids, open, customSel.includes(id), blockReason(id)), true);
+    const aggRows = [];
+    for (const [k, a] of AGG) {
+      if (q && !hitText(q, a.zh, a.en, a.code)) continue;
+      aggRows.push(nodeRow("cp", k, a.zh, a.code, 0, false, false, customSel.includes(k), blockReason(k)));
+    }
+    if (aggRows.length) rows.push(`<div class="cp-group" role="none">通用分類（BLS 彙總序列）</div>`, ...aggRows);
+    box.innerHTML = rows.length ? rows.join("") : `<p class="hint">找不到符合「${esc(q)}」的項目</p>`;
+    box.scrollTop = scroll;
+  }
+  function renderCustomPanel(plan) {
+    const focusId = document.activeElement && $("custom-panel").contains(document.activeElement) ? document.activeElement.id : null;
+    renderTree();
+    $("cp-count").textContent = `已選 ${customSel.length} / ${MAX_PICK} 項 · 清單第一項疊在最底層`;
+    $("cp-list").innerHTML = customSel.length ? customSel.map((id, i) => `<li>
+        <i style="background:${plan.map.get(id)}"></i>
+        <span>${esc(pickName(id))}<small>${esc(pickCode(id))}</small></span>
+        <span class="cp-btns">
+          <button type="button" id="cp-up-${esc(id)}" data-move="${esc(id)}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="${esc(pickName(id))} 往前移（疊得更低）">↑</button>
+          <button type="button" id="cp-down-${esc(id)}" data-move="${esc(id)}" data-dir="1" ${i === customSel.length - 1 ? "disabled" : ""} aria-label="${esc(pickName(id))} 往後移（疊得更高）">↓</button>
+          <button type="button" id="cp-del-${esc(id)}" data-del="${esc(id)}" aria-label="移除 ${esc(pickName(id))}">✕</button>
+        </span>
+      </li>`).join("") : `<li class="empty"><p class="cp-empty">還沒有選擇項目。從左邊勾選，或用搜尋找項目。</p></li>`;
+    $("cp-only").checked = state.customOnly;
+    $("cp-clear").disabled = !customSel.length;
+    if (focusId && $(focusId)) $(focusId).focus();
+  }
+  $("cp-tree").addEventListener("click", e => {
+    const t = e.target.closest("[data-tog]");
+    if (!t) return;
+    const id = t.dataset.tog;
+    if (cpExpanded.has(id)) cpExpanded.delete(id); else cpExpanded.add(id);
+    renderTree();
+    if ($(`cp-tog-${id}`)) $(`cp-tog-${id}`).focus();
+  });
+  $("cp-tree").addEventListener("change", e => {
+    const cb = e.target.closest("input[data-key]");
+    if (!cb) return;
+    const id = cb.dataset.key;
+    setSelection(cb.checked ? [...customSel, id] : customSel.filter(x => x !== id));
+    render();
+  });
+  let searchTimer = 0;
+  $("cp-search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderTree, 150); });
+  $("cp-list").addEventListener("click", e => {
+    const mv = e.target.closest("[data-move]"), del = e.target.closest("[data-del]");
+    if (mv) {
+      const id = mv.dataset.move, i = customSel.indexOf(id), j = i + +mv.dataset.dir;
+      if (j < 0 || j >= customSel.length) return;
+      const next = [...customSel]; [next[i], next[j]] = [next[j], next[i]];
+      setSelection(next); render();
+    } else if (del) {
+      setSelection(customSel.filter(x => x !== del.dataset.del)); render();
+    }
+  });
+  $("cp-only").addEventListener("change", e => {
+    state.customOnly = e.target.checked;
+    setSelection(customSel);                           // 重建檢視，並一併存下開關狀態
+    render();
+  });
+  $("cp-clear").addEventListener("click", () => { setSelection([]); render(); });
+
+  // ---------- 漲幅走勢：各指標自己的漲幅（折線或柱狀，最多 4 個） ----------
+  const gName = key => ANN.has(key) ? ANN.get(key).zh : GAGG.has(key) ? GAGG.get(key).zh : key === ROOT ? "CPI" : N.get(key).zh;
+  const gCode = key => ANN.has(key) ? ANN.get(key).code : GAGG.has(key) ? GAGG.get(key).code : key;
+  const gEn = key => ANN.has(key) ? `${ANN.get(key).k}-month annualized, seasonally adjusted` : GAGG.has(key) ? GAGG.get(key).en : N.get(key).en;
+  // 指標的指數：年增率用未季調；月增率用季調（沒有季調序列的項目用未季調）
+  function gIndex(key, kind) {
+    const nsa = kind === "yoy";
+    if (key === ROOT) return DATA.official.cpi[nsa ? "nsa" : "sa"];
+    if (GAGG.has(key)) return DATA.official[GAGG.get(key).off][nsa ? "nsa" : "sa"];
+    const n = N.get(key);
+    return nsa ? n.nsa : (n.sa || n.nsa);
+  }
+  const gNoSA = (key, kind) => kind !== "yoy" && N.has(key) && key !== ROOT && !N.get(key).sa;
+  const gValue = (key, t) => ANN.has(key)
+    ? annualized(DATA.official[ANN.get(key).off].sa, t, ANN.get(key).k)
+    : pctChange(gIndex(key, state.mode), t, lag());
+  const gMeasure = key => ANN.has(key) ? "年化（季調）" : state.mode === "yoy" ? "年增率（未季調）" : gNoSA(key, "mom") ? "月增率（未季調）" : "月增率（季調）";
+  const gLabel = key => ANN.has(key) ? ANN.get(key).zh : `${gName(key)} ${modeWord()}${gNoSA(key, state.mode) ? "（未季調）" : ""}`;
+  const gDec = key => ANN.has(key) || state.mode === "mom" ? 2 : 1;
+  const gGap = (key, t) => gapReason(DATA.months, OFF_NSA, t, ANN.has(key) ? ANN.get(key).k : state.mode, GAP_NOTES) || "這個項目這個月沒有數字";
+  function gMeasureWord() {
+    const ann = growthSel.some(s => ANN.has(s.key)), reg = growthSel.some(s => !ANN.has(s.key));
+    return ann && reg ? `${modeWord()}與年化` : ann ? "年化漲幅" : modeWord();
+  }
+
+  let gData = [];
+  function growthSeries() {
+    const [a, z] = rangeBounds();
+    gData = [];
+    for (let t = a; t <= z; t++) gData.push({ t, vals: growthSel.map(s => gValue(s.key, t)) });
+  }
+
+  function drawGrowthChart() {
+    const W = $("chart").clientWidth;
+    if (!W) return;
+    const H = W < 520 ? 260 : 320;
+    const m = { l: 50, r: 10, t: 16, b: 40 };
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("height", H);
+    if (!growthSel.length || !gData.length) {
+      svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">請在上方清單勾選指標</text>`;
+      svg.setAttribute("aria-label", "漲幅走勢：尚未選擇指標");
+      svg._geom = null;
+      return;
+    }
+    let lo = 0, hi = 0;
+    for (const p of gData) for (const v of p.vals) if (ok(v)) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
+    const step = niceStep(hi - lo || 0.01);
+    lo = lo < 0 ? Math.floor(lo / step - 1e-6) * step : 0;          // 全部為正時從 0 開始
+    hi = Math.ceil(hi / step + 1e-6) * step;
+    const tickDec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const y = v => m.t + (hi - v) / (hi - lo) * ph;
+    const band = pw / gData.length;
+    const cx = i => m.l + band * i + band / 2;
+    const bars = growthSel.map((s, k) => s.type === "bar" ? k : -1).filter(k => k >= 0);
+    const gw = bars.length ? Math.max(3, Math.min(bars.length * 16, band * 0.72)) : 0;
+    const bw = bars.length ? gw / bars.length : 0;
+
+    let out = "";
+    for (let v = lo; v <= hi + step * 1e-6; v += step) {
+      const yy = Math.round(y(v)) + 0.5;
+      const zero = Math.abs(v) < step * 1e-6;
+      out += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" style="stroke:var(${zero ? "--axis" : "--rule"})" stroke-width="1"/>`;
+      out += `<text x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${zero ? (0).toFixed(tickDec) : plain(v, tickDec)}</text>`;
+    }
+    const sel = gData.findIndex(p => p.t === state.t);
+    if (sel >= 0) out += `<rect x="${m.l + band * sel}" y="${m.t}" width="${band}" height="${ph}" rx="4" style="fill:var(--sel)"/>`;
+    gData.forEach((p, i) => {                                       // 所有指標都沒有數字的月份：淡淡標出「無資料」
+      if (p.vals.some(ok)) return;
+      out += `<text x="${cx(i)}" y="${y(Math.max(lo, Math.min(hi, 0))) - 6}" text-anchor="middle" style="font-size:10px;fill:var(--muted)">${band >= 14 ? "無資料" : "·"}</text>`;
+    });
+    gData.forEach((p, i) => {
+      out += `<rect class="hit" data-i="${i}" x="${m.l + band * i}" y="${m.t}" width="${band}" height="${ph + 22}" fill="transparent" style="cursor:pointer"/>`;
+    });
+    // 柱狀指標並排
+    gData.forEach((p, i) => bars.forEach((k, j) => {
+      const v = p.vals[k];
+      if (!ok(v)) return;
+      const x = cx(i) - gw / 2 + j * bw + (bars.length > 1 ? 0.5 : 0);
+      const w = Math.max(1, bw - (bars.length > 1 ? 1 : 0));
+      const y0 = y(Math.max(v, 0)), y1 = y(Math.min(v, 0));
+      out += `<path class="gbar" data-i="${i}" data-s="${k}" d="${roundedRect(x, y0, w, Math.max(0.5, y1 - y0), 3, v >= 0 ? "top" : "bottom")}" style="fill:var(--s${k + 1});cursor:pointer"/>`;
+    }));
+    // 折線指標（沒有數字的月份斷開）
+    growthSel.forEach((s, k) => {
+      if (s.type !== "line") return;
+      let d = "", pen = false;
+      gData.forEach((p, i) => {
+        const v = p.vals[k];
+        if (!ok(v)) { pen = false; return; }
+        d += `${pen ? "L" : "M"}${cx(i).toFixed(1)},${y(v).toFixed(1)}`;
+        pen = true;
+      });
+      if (d) out += `<path d="${d}" fill="none" style="stroke:var(--s${k + 1});pointer-events:none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      gData.forEach((p, i) => {                        // 前後都沒有數字的單一月份畫一個點
+        const v = p.vals[k];
+        if (!ok(v) || (i > 0 && ok(gData[i - 1].vals[k])) || (i < gData.length - 1 && ok(gData[i + 1].vals[k]))) return;
+        out += `<circle cx="${cx(i)}" cy="${y(v)}" r="2.5" style="fill:var(--s${k + 1});pointer-events:none"/>`;
+      });
+    });
+    if (sel >= 0) growthSel.forEach((s, k) => {
+      const v = gData[sel].vals[k];
+      if (s.type !== "line" || !ok(v)) return;
+      out += `<circle cx="${cx(sel)}" cy="${y(v)}" r="4" style="fill:var(--s${k + 1});stroke:var(--surface);pointer-events:none" stroke-width="2"/>`;
+    });
+    const every = band < 9 ? 12 : band < 16 ? 6 : band < 28 ? 3 : 1;
+    gData.forEach((p, i) => {
+      const mm = +DATA.months[p.t].slice(5);
+      const janSoon = i === 0 && gData.slice(1, 5).some(q => DATA.months[q.t].endsWith("-01"));
+      if (mm === 1 || (i === 0 && !janSoon)) {
+        out += `<text class="yr" x="${cx(i)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : "middle"}">${DATA.months[p.t].slice(0, 4)}</text>`;
+      }
+      const nearSel = every > 1 && Math.abs(p.t - state.t) <= 1 && p.t !== state.t;
+      if (((mm - 1) % every === 0 && every < 12 && !nearSel) || p.t === state.t) {
+        out += `<text x="${cx(i)}" y="${m.t + ph + 16}" text-anchor="middle" ${p.t === state.t ? 'style="fill:var(--ink);font-weight:500"' : ""}>${mm}</text>`;
+      }
+    });
+    svg.setAttribute("aria-label", `漲幅走勢：${growthSel.map(s => gLabel(s.key)).join("、")}，${monthLabel(gData[0].t)} 至 ${monthLabel(gData[gData.length - 1].t)}`);
+    svg.innerHTML = out;
+    svg._geom = { cx, W };
+  }
+
+  function growthTip(e) {
+    const el = e.target.closest(".gbar, .hit");
+    if (!el || !svg._geom || !gData[+el.dataset.i]) { tip.hidden = true; return; }
+    const i = +el.dataset.i, p = gData[i];
+    const rows = growthSel.map((s, k) => {
+      const v = p.vals[k];
+      return `<div class="${el.dataset.s === String(k) ? "on" : ""}"><i style="background:var(--s${k + 1})"></i><span>${esc(gLabel(s.key))}</span><b>${ok(v) ? signed(v, gDec(s.key)) + "%" : "—"}</b></div>`;
+    }).join("");
+    const why = [...new Set(growthSel.map((s, k) => ok(p.vals[k]) ? "" : gGap(s.key, p.t)).filter(Boolean))];
+    tip.innerHTML = `<h3><span>${monthLabel(p.t)}</span></h3>${rows}${why.map(w => `<p class="warn">${esc(w)}</p>`).join("")}<p>點一下切換到這個月</p>`;
+    tip.hidden = false;
+    const g = svg._geom, scale = svg.clientWidth / g.W, x = g.cx(i) * scale, tw = tip.offsetWidth;
+    let left = x + 14;
+    if (left + tw > svg.clientWidth) left = x - tw - 14;
+    tip.style.left = Math.max(0, left) + "px";
+    tip.style.top = "8px";
+  }
+
+  function renderGrowthReading() {
+    $("focus-label").textContent = "漲幅走勢";
+    const first = growthSel[0];
+    $("hero-gap").hidden = true;
+    if (!first) {
+      $("hero-label").textContent = `漲幅走勢 · ${monthLabel(state.t)}`;
+      $("hero-num").className = "hero-num na";
+      $("hero-num").innerHTML = "—";
+      $("hero-delta").innerHTML = "";
+      $("focus-name").innerHTML = `還沒有選擇指標<small>一張圖最多 ${MAX_GROW} 個指標</small>`;
+      $("stats").innerHTML = "";
+      $("story").innerHTML = "請在上方「漲幅走勢」清單勾選想看的指標。";
+      return;
+    }
+    const v = gValue(first.key, state.t), pv = state.t - 1 >= 0 ? gValue(first.key, state.t - 1) : null;
+    $("hero-label").textContent = `${gLabel(first.key)} · ${monthLabel(state.t)} · 依 BLS 官方指數計算`;
+    $("hero-num").className = "hero-num" + (ok(v) ? "" : " na");
+    $("hero-num").innerHTML = ok(v) ? `${plain(v, 2)}<small>%</small>` : "—";
+    $("hero-delta").innerHTML = ok(v) && ok(pv) ? `較上月 <b>${signed(v - pv, 2)}</b> 個百分點` : "";
+    if (!ok(v)) { $("hero-gap").hidden = false; $("hero-gap").textContent = gGap(first.key, state.t); }
+    $("focus-name").innerHTML = `${growthSel.length} 個指標<small>以 BLS 官方指數計算 · 一張圖最多 ${MAX_GROW} 個</small>`;
+    $("stats").innerHTML = growthSel.slice(1).map(s => {
+      const x = gValue(s.key, state.t);
+      return `<div class="stat"><span>${esc(gLabel(s.key))}</span><b>${ok(x) ? signed(x, 2) + "%" : "—"}</b></div>`;
+    }).join("");
+    const parts = [state.mode === "yoy"
+      ? "年增率＝本月指數 ÷ 去年同月指數 − 1，用未季調指數，和 BLS 新聞稿的年增率相同。"
+      : "月增率＝本月指數 ÷ 上月指數 − 1，用季調指數；BLS 沒有季調序列的項目用未季調，標示「未季調」。"];
+    if (growthSel.some(s => ANN.has(s.key))) parts.push("年化指標用季調指數以複利換算成一整年：3 個月年化＝（本月指數 ÷ 3 個月前指數）<sup>4</sup> − 1，6 個月年化＝（本月指數 ÷ 6 個月前指數）<sup>2</sup> − 1。");
+    $("story").innerHTML = parts.join("");
+  }
+
+  function renderGrowthChrome() {
+    $("chart-title").innerHTML = `漲幅走勢<em>${esc(gMeasureWord())}，%</em>`;
+    $("chart-hint").textContent = "點柱子或空白處切換月份；折線或柱狀可在上方清單切換";
+    $("legend").innerHTML = growthSel.map((s, k) =>
+      `<span class="lg-static"><i class="${s.type === "line" ? "gp-key-line" : ""}" style="background:var(--s${k + 1})"></i>${esc(gLabel(s.key))}</span>`).join("");
+  }
+
+  // 有年化指標的項目：CPI、核心 CPI、核心商品、核心服務
+  const ANN_OF = { [ROOT]: "cpi", "@core": "core", "@cg": "cg", "@cs": "cs" };
+  function renderGrowthLedger() {
+    const bases = [];
+    growthSel.forEach((s, k) => { const b = ANN.has(s.key) ? ANN.get(s.key).base : s.key; if (!bases.some(x => x.id === b)) bases.push({ id: b, slot: k + 1 }); });
+    $("ledger-title").innerHTML = `${monthLabel(state.t)} · 所選指標的漲幅<em>%；年增率用未季調，月增率與年化用季調；年化只提供 CPI、核心 CPI、核心商品、核心服務</em>`;
+    const head = `<div class="grow-row head" role="row"><span role="columnheader">項目</span><span class="num" role="columnheader">年增率</span><span class="num" role="columnheader">月增率</span><span class="num" role="columnheader">3 個月年化</span><span class="num" role="columnheader">6 個月年化</span></div>`;
+    const cell = (v, d) => `<span class="num${ok(v) ? "" : " na"}" role="cell">${ok(v) ? signed(v, d) + "%" : "—"}</span>`;
+    const t = state.t;
+    const body = bases.map(b => {
+      const off = ANN_OF[b.id] ? DATA.official[ANN_OF[b.id]].sa : null;
+      const noSa = gNoSA(b.id, "mom");
+      return `<div class="grow-row" role="row">
+        <span class="name" role="cell"><i style="background:var(--s${b.slot})"></i><span>${esc(gName(b.id))}<small><span class="en">${esc(gEn(b.id))} · </span>${esc(gCode(b.id))}${noSa ? '<span class="flag" title="BLS 沒有這個項目的季調指數，月增率用未季調">未季調</span>' : ""}</small></span></span>
+        ${cell(pctChange(gIndex(b.id, "yoy"), t, 12), 1)}${cell(pctChange(gIndex(b.id, "mom"), t, 1), 2)}${cell(annualized(off, t, 3), 2)}${cell(annualized(off, t, 6), 2)}
+      </div>`;
+    }).join("");
+    const gapRow = gapReason(DATA.months, OFF_NSA, t, "mom", GAP_NOTES) || gapReason(DATA.months, OFF_NSA, t, "yoy", GAP_NOTES);
+    $("ledger").setAttribute("aria-label", "所選指標的漲幅表");
+    $("ledger").innerHTML = bases.length ? head + body + (gapRow ? `<p class="hint">${esc(gapRow)}</p>` : "") : `<p class="hint">還沒有選擇指標。</p>`;
+  }
+
+  // 指標清單：BLS 樹（從 CPI 開始）＋官方彙總＋年化指標
+  const gpExpanded = new Set([ROOT]);
+  function gBlock(key) {
+    if (growthSel.some(s => s.key === key)) return "";
+    if (growthSel.length >= MAX_GROW) return `最多 ${MAX_GROW} 個`;
+    return "";
+  }
+  const gpRow = (key, name, code, depth, hasKids, open) => nodeRow("gp", key, name, code, depth, hasKids, open, growthSel.some(s => s.key === key), gBlock(key));
+  function renderGrowthTree() {
+    const box = $("gp-tree"), scroll = box.scrollTop;
+    const q = $("gp-search").value.trim().toLowerCase();
+    const rows = treeRows("gp", q, gpExpanded, (id, depth, hasKids, open) =>
+      gpRow(id, id === ROOT ? "消費者物價指數（CPI）" : N.get(id).zh, id, depth, hasKids, open), false);
+    const aggRows = [];
+    for (const [k, a] of GAGG) if (!q || hitText(q, a.zh, a.en, a.code)) aggRows.push(gpRow(k, a.zh, a.code, 0, false, false));
+    if (aggRows.length) rows.push(`<div class="cp-group" role="none">官方彙總（BLS 彙總序列）</div>`, ...aggRows);
+    const annRows = [];
+    for (const [k, a] of ANN) if (!q || hitText(q, a.zh, `${a.k}-month annualized`, a.code)) annRows.push(gpRow(k, a.zh, a.code, 0, false, false));
+    if (annRows.length) rows.push(`<div class="cp-group" role="none">年化指標（季調）</div>`, ...annRows);
+    box.innerHTML = rows.length ? rows.join("") : `<p class="hint">找不到符合「${esc(q)}」的指標</p>`;
+    box.scrollTop = scroll;
+  }
+  function renderGrowthPanel() {
+    const focusId = document.activeElement && $("growth-panel").contains(document.activeElement) ? document.activeElement.id : null;
+    renderGrowthTree();
+    $("gp-count").textContent = `已選 ${growthSel.length} / ${MAX_GROW} 個指標 · 清單順序就是顏色順序`;
+    $("gp-list").innerHTML = growthSel.length ? growthSel.map((s, i) => {
+      const nm = esc(gName(s.key)), k = esc(s.key);
+      return `<li>
+        <i class="${s.type === "line" ? "gp-line" : ""}" style="background:var(--s${i + 1})"></i>
+        <span>${nm}<small>${esc(gMeasure(s.key))} · ${esc(gCode(s.key))}</small></span>
+        <span class="gp-tools">
+          <span class="gp-type" role="group" aria-label="${nm} 的圖形">
+            <button type="button" id="gp-line-${k}" data-type="line" data-key="${k}" aria-pressed="${s.type === "line"}">折線</button>
+            <button type="button" id="gp-bar-${k}" data-type="bar" data-key="${k}" aria-pressed="${s.type === "bar"}">柱狀</button>
+          </span>
+          <span class="cp-btns">
+            <button type="button" id="gp-up-${k}" data-move="${k}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="${nm} 往前移">↑</button>
+            <button type="button" id="gp-down-${k}" data-move="${k}" data-dir="1" ${i === growthSel.length - 1 ? "disabled" : ""} aria-label="${nm} 往後移">↓</button>
+            <button type="button" id="gp-del-${k}" data-del="${k}" aria-label="移除 ${nm}">✕</button>
+          </span>
+        </span>
+      </li>`;
+    }).join("") : `<li class="empty"><p class="cp-empty">還沒有選擇指標。從左邊勾選，或用搜尋找指標。</p></li>`;
+    $("gp-clear").disabled = !growthSel.length;
+    if (focusId && $(focusId)) $(focusId).focus();
+  }
+  $("gp-tree").addEventListener("click", e => {
+    const t = e.target.closest("[data-tog]");
+    if (!t) return;
+    const id = t.dataset.tog;
+    if (gpExpanded.has(id)) gpExpanded.delete(id); else gpExpanded.add(id);
+    renderGrowthTree();
+    if ($(`gp-tog-${id}`)) $(`gp-tog-${id}`).focus();
+  });
+  $("gp-tree").addEventListener("change", e => {
+    const cb = e.target.closest("input[data-key]");
+    if (!cb) return;
+    const key = cb.dataset.key;
+    setGrowth(cb.checked ? [...growthSel, { key, type: "line" }] : growthSel.filter(s => s.key !== key));
+    render();
+  });
+  let gpSearchTimer = 0;
+  $("gp-search").addEventListener("input", () => { clearTimeout(gpSearchTimer); gpSearchTimer = setTimeout(renderGrowthTree, 150); });
+  $("gp-list").addEventListener("click", e => {
+    const ty = e.target.closest("[data-type]"), mv = e.target.closest("[data-move]"), del = e.target.closest("[data-del]");
+    if (ty) {
+      setGrowth(growthSel.map(s => s.key === ty.dataset.key ? { key: s.key, type: ty.dataset.type } : s)); render();
+    } else if (mv) {
+      const i = growthSel.findIndex(s => s.key === mv.dataset.move), j = i + +mv.dataset.dir;
+      if (i < 0 || j < 0 || j >= growthSel.length) return;
+      const next = [...growthSel]; [next[i], next[j]] = [next[j], next[i]];
+      setGrowth(next); render();
+    } else if (del) {
+      setGrowth(growthSel.filter(s => s.key !== del.dataset.del)); render();
+    }
+  });
+  $("gp-clear").addEventListener("click", () => { setGrowth([]); render(); });
+
+  function renderGrowth() {
+    syncControls();
+    growthSeries();
+    renderGrowthReading();
+    renderGrowthChrome();
+    drawChart();
+    renderGrowthLedger();
+    $("custom-panel").hidden = true;
+    $("growth-panel").hidden = false;
+    $("crumbs").hidden = true;
+    $("sortbar").hidden = true;
+    renderGrowthPanel();
+    if (!$("export-panel").hidden) renderExportPanel();
+  }
+
+  function render() {
+    if (view() === "growth") { renderGrowth(); return; }
+    $("growth-panel").hidden = true;                 // 從漲幅走勢切回來：恢復其他檢視共用的區塊
+    $("crumbs").hidden = false;
+    $("sortbar").hidden = false;
+    $("focus-label").textContent = view() === "custom" ? "自訂組合" : "目前展開";
+    $("ledger").setAttribute("aria-label", "細項貢獻表");
+    syncControls();
+    const plan = colorPlan(state.node);
+    const snap = snapshot(state.t);
+    chartSeries(plan);
+    renderReading(snap);
+    renderChrome(plan);
+    drawChart();
+    renderLedger(snap, plan);
+    $("custom-panel").hidden = view() !== "custom";
+    if (view() === "custom") renderCustomPanel(plan);
+    if (!$("export-panel").hidden) renderExportPanel();
+  }
+
+  $("vintage").textContent = DATA.vintage;
+  // 下次發布：pipeline/release_dates.csv 的日期（美東 8:30，已換算成台北時間）；顯示下一個還沒到的
+  (function () {
+    const now = Date.now();
+    const next = (DATA.releases || []).find(r => Date.parse(r.tpe) > now);
+    if (!next) return;
+    const [y, mo, dd] = next.tpe.slice(0, 10).split("-").map(Number);
+    const wd = "日一二三四五六"[new Date(Date.UTC(y, mo - 1, dd)).getUTCDay()];
+    const el = $("next-release");
+    el.textContent = `下次發布：${y} 年 ${mo} 月 ${dd} 日（${wd}）${next.tpe.slice(11, 16)}（台北）· ${monthName(next.m)}資料`;
+    el.title = `BLS 在美東時間 ${next.et} 發布`;
+    el.hidden = false;
+  })();
+  let lastW = 0;
+  new ResizeObserver(() => {
+    const w = $("chart").clientWidth;
+    if (w && w !== lastW) { lastW = w; drawChart(); }
+  }).observe($("chart"));
+  const h0 = readHash();
+  if (h0) { state.index = h0.index; drillTo(h0.node, true); } else render();
+})();
+</script>
