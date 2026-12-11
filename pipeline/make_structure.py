@@ -12,7 +12,10 @@
   1. 節點 = 相對重要性表上有 item code 的項目（各年份要一致）。
   2. 層級依 cu.item 的 display_level 與 sort_sequence；All items（SA0）為根。
   3. cu.item 有四處層級和 BLS 權重不符，用 PARENT_FIX 修正（每個上層權重 = 子項加總的檢查會確認）。
-  4. 沒有子項的節點是最細項目。
+  4. 上層底下只有一個有指數的子項時（其餘是 Unsampled 或沒有子項），不展開，直接把上層當最細項目，
+     用上層自己的指數與權重（例如自有住宅設算租金 SEHC、個人照護服務 SEGC）。
+     這樣上層權重已包含 Unsampled 的部分，和 BLS 公布的數字一致。
+  5. 沒有子項的節點是最細項目。
 
 檢查（任一項不符就停下來）：
   - 每一年、每個上層的權重 = 子項（含沒有指數的項目）權重加總，誤差 0.02 以內；
@@ -86,6 +89,12 @@ def build(items_path, series_path):
     for c in order:
         if parent[c]:
             kids.setdefault(parent[c], []).append(c)
+    # 只有一個有指數子項的上層：子項不列入，上層當最細項目（子項還有子項時停下來，需要另外決定）
+    single = {p: ks[0] for p, ks in kids.items() if len(ks) == 1}
+    for p, k in single.items():
+        if k in kids:
+            raise ValueError(f"{p} 只有一個有指數的子項 {k}，但 {k} 底下還有子項，需要先決定處理方式")
+        del kids[p]
     tree_order = []
 
     def walk(c):
@@ -120,6 +129,8 @@ def build(items_path, series_path):
             no_zh.append(c)
         if leaf:
             node["type"] = prev.get("type")
+            if node["type"] not in ("c", "s") and c in single:      # 收合的上層沿用原本子項的分類
+                node["type"] = old.get(single[c], {}).get("type")
             if node["type"] not in ("c", "s"):
                 no_type.append(c)
             node["group"] = ("food" if under(c, {FOOD_ROOT}) else "energy" if under(c, set(ENERGY_ROOTS))

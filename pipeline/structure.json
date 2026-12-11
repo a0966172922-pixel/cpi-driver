@@ -1049,16 +1049,6 @@
 "parent": "SAH1",
 "en": "Owners' equivalent rent of residences",
 "zh": "自有住宅設算租金",
-"leaf": false,
-"nsa": true,
-"sa": true,
-"type": "s"
-},
-{
-"code": "SEHC01",
-"parent": "SEHC",
-"en": "Owners' equivalent rent of primary residence",
-"zh": "主要住所自有住宅設算租金",
 "leaf": true,
 "type": "s",
 "group": "cs",
@@ -2809,16 +2799,6 @@
 "parent": "SAG1",
 "en": "Personal care services",
 "zh": "個人照護服務",
-"leaf": false,
-"nsa": true,
-"sa": false,
-"type": "s"
-},
-{
-"code": "SEGC01",
-"parent": "SEGC",
-"en": "Haircuts and other personal care services",
-"zh": "理髮及其他個人照護服務",
 "leaf": true,
 "type": "s",
 "group": "cs",
