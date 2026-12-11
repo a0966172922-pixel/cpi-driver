@@ -17,7 +17,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, ".github", "scripts", "issues.sh")
 
-# 假的 gh：只實作 issues.sh 用到的 issue list / create / comment / close
+# 假的 gh：只實作 issues.sh 用到的 issue list / view / create / comment / close
 FAKE_GH = r'''
 import json, os, sys
 db = os.environ["FAKE_GH_DB"]
@@ -36,6 +36,11 @@ if a[:2] == ["issue", "list"]:
                 print(i["number"])
         else:
             print(f"{i['number']}\t{i['title']}")
+elif a[:2] == ["issue", "view"]:
+    # issues.sh 用 --jq 取出最後一則有 <!-- cpi-driver: 標記的內文
+    i = next(i for i in state["issues"] if i["number"] == int(a[2]))
+    marked = [b for b in [i["body"]] + i["comments"] if "<!-- cpi-driver:" in b]
+    print(marked[-1] if marked else "")
 elif a[:2] == ["issue", "create"]:
     n = len(state["issues"]) + 1
     state["issues"].append({"number": n, "title": opt("--title"), "state": "open", "body": sys.stdin.read(), "comments": []})
@@ -85,10 +90,16 @@ class IssueScript(unittest.TestCase):
         self.assertEqual([(i["title"], i["state"]) for i in s], [("CPI 更新失敗", "open")])
         self.assertIn("ab12…", s[0]["body"])
         self.assertIn("https://example.invalid/run/1", s[0]["body"])
-        # 再失敗一次：在同一個 Issue 留言，不重開
+        # 同樣的錯誤再失敗一次（另一次執行）：不重複留言
+        s = self.run_script("failure", ERRORS="BLS API key 錯誤或失效（目前的 key：ab12…）", RUN_URL="https://example.invalid/run/2")
+        self.assertEqual((len(s), len(s[0]["comments"])), (1, 0))
+        # 錯誤內容變了：在同一個 Issue 留言，不重開
         s = self.run_script("failure", ERRORS="又失敗了")
         self.assertEqual(len(s), 1)
         self.assertIn("又失敗了", s[0]["comments"][0])
+        # 又回到第一種錯誤：和上一則不同，所以留言
+        s = self.run_script("failure", ERRORS="BLS API key 錯誤或失效（目前的 key：ab12…）")
+        self.assertEqual(len(s[0]["comments"]), 2)
         # 成功：留言「已恢復」並關閉
         s = self.run_script("success")
         self.assertEqual(s[0]["state"], "closed")
@@ -102,19 +113,23 @@ class IssueScript(unittest.TestCase):
         self.assertEqual(s[0]["title"], title)
         self.assertIn("make_weights.py", s[0]["body"])
         self.assertIn("缺少 2026 年 12 月", s[0]["body"])
-        # 隔天排程還沒補上：留言
-        s = self.run_script("failure", FAIL_TITLE=title, FAIL_BODY=body)
-        self.assertEqual((len(s), len(s[0]["comments"])), (1, 1))
+        # 隔天排程還沒補上、錯誤相同：不留言（使用者 2026-12 決定）
+        for run in (2, 3):
+            s = self.run_script("failure", FAIL_TITLE=title, FAIL_BODY=body, ERRORS="缺少 2026 年 12 月的相對重要性表",
+                                RUN_URL=f"https://example.invalid/run/{run}")
+        self.assertEqual((len(s), len(s[0]["comments"])), (1, 0))
         # 補上權重表後重跑成功：關閉
         s = self.run_script("success")
         self.assertEqual(s[0]["state"], "closed")
 
     def test_notice(self):
-        # 補值通知：網站照常更新（success），開 Issue；下次還有就留言；不會被自動關閉
+        # 補值通知：網站照常更新（success），開 Issue；內容相同不留言、多了月份才留言；不會被自動關閉
         title = "CPI 補值需要確認：家事服務"
-        s = self.run_script("success", NOTICE_TITLE=title, NOTICE_BODY="- **家事服務**：…")
+        s = self.run_script("success", NOTICE_TITLE=title, NOTICE_BODY="- **家事服務**：2026-11")
         self.assertEqual([(i["title"], i["state"]) for i in s], [(title, "open")])
-        s = self.run_script("success", NOTICE_TITLE=title, NOTICE_BODY="- **家事服務**：…")
+        s = self.run_script("success", NOTICE_TITLE=title, NOTICE_BODY="- **家事服務**：2026-11")
+        self.assertEqual((len(s), len(s[0]["comments"]), s[0]["state"]), (1, 0, "open"))
+        s = self.run_script("success", NOTICE_TITLE=title, NOTICE_BODY="- **家事服務**：2026-11、2026-12")
         self.assertEqual((len(s), len(s[0]["comments"]), s[0]["state"]), (1, 1, "open"))
 
     def test_success_leaves_other_issues(self):
