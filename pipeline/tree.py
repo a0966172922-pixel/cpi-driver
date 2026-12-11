@@ -339,6 +339,22 @@ def node_own_mom(struct, res, filled, tot_nsa, tot_sa, leaves):
     return out
 
 
+def group_own_mom(res, L, g_nsa, g_sa, tot_nsa, tot_sa):
+    """
+    一組最細項目 L 用 BLS 官方彙總序列（g_nsa、g_sa）算的季調月增率貢獻（通用分類的能源、核心商品、核心服務用）。
+    權重 = L 的未季調當月權重加總，換成季調權重；漲幅用官方季調指數。
+    """
+    T = len(tot_nsa)
+    row = [None] * T
+    for t in range(1, T):
+        ws = [res["w"][l][t - 1] for l in L]
+        if None in ws or None in (g_sa[t], g_sa[t - 1], g_nsa[t - 1], tot_sa[t - 1], tot_nsa[t - 1], res["total"]["mom"][t]):
+            continue
+        wp = sum(ws) * (g_sa[t - 1] / g_nsa[t - 1]) / (tot_sa[t - 1] / tot_nsa[t - 1])
+        row[t] = wp * (g_sa[t] / g_sa[t - 1] - 1)
+    return row
+
+
 def sum_over(res_part, codes, t):
     vals = [res_part[c][t] for c in codes]
     return None if any(v is None for v in vals) else sum(vals)

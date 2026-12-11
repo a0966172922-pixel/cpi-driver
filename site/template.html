@@ -1,0 +1,1137 @@
+<title>CPI Driver</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* 版面：統計發布稿 — 頁首、控制列、頭條數字與目前展開的節點、逐月堆疊貢獻圖與麵包屑、細項貢獻表（沿用 PCE Driver） */
+:root {
+  --bg: #eef1f4;
+  --surface: #fbfcfd;
+  --ink: #121820;
+  --ink-2: #465061;
+  --muted: #747d8c;
+  --rule: #dfe3e9;
+  --axis: #c3cad3;
+  --sel: #e6ebf1;
+  --chip: #e7ebf0;
+  --hover: #f0f3f6;
+  /* 公司 9 色；深色模式只把對比不足的 4 色稍微調亮 */
+  --s1: #156082; --s2: #E97132; --s3: #196B24; --s4: #0F9ED5; --s5: #A02B93;
+  --s6: #4EA72E; --s7: #00897B; --s8: #FF8080; --s9: #C8102E;
+  --other: #9aa2ae;
+  --f-display: "IBM Plex Sans Condensed", "Noto Sans TC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-body: "Noto Sans TC", system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --f-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1114; --surface: #161a1f; --ink: #edf0f3; --ink-2: #b6bfca; --muted: #858e9c;
+    --rule: #252b32; --axis: #3a424c; --sel: #20262e; --chip: #20262e; --hover: #1b2026;
+    --s1: #2B7194; --s2: #E97132; --s3: #2B7A33; --s4: #0F9ED5; --s5: #AD39A0;
+    --s6: #4EA72E; --s7: #00897B; --s8: #FF8080; --s9: #CF1D34; --other: #5d6673;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1114; --surface: #161a1f; --ink: #edf0f3; --ink-2: #b6bfca; --muted: #858e9c;
+  --rule: #252b32; --axis: #3a424c; --sel: #20262e; --chip: #20262e; --hover: #1b2026;
+  --s1: #2B7194; --s2: #E97132; --s3: #2B7A33; --s4: #0F9ED5; --s5: #AD39A0;
+  --s6: #4EA72E; --s7: #00897B; --s8: #FF8080; --s9: #CF1D34; --other: #5d6673;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 15px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 18px; }
+
+/* Masthead */
+.masthead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.eyebrow { font-size: 12px; letter-spacing: 0.12em; color: var(--muted); margin: 0 0 2px; }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(34px, 6vw, 48px); line-height: 1; margin: 0; letter-spacing: -0.01em; }
+h1 span { font-weight: 500; color: var(--ink-2); }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+
+/* Control rail */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.custom-range { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.custom-range select { font: inherit; font-size: 13.5px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ctl-label { font-size: 12px; color: var(--muted); letter-spacing: 0.06em; }
+.seg { display: inline-flex; background: var(--chip); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg button {
+  font: inherit; font-size: 13.5px; border: 0; background: transparent; color: var(--ink-2);
+  padding: 5px 12px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); background: var(--surface); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 500; }
+button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+
+/* Reading */
+.reading { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr); gap: 18px 36px; align-items: end; }
+.stepper { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.stepper button { font: inherit; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 16px; line-height: 1; }
+.stepper button:disabled { opacity: 0.35; cursor: default; }
+.stepper select { font: inherit; font-size: 14px; font-weight: 500; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.hero-label { font-size: 14px; color: var(--ink-2); margin: 0; }
+.hero { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.hero-num { font-family: var(--f-display); font-weight: 600; font-size: clamp(52px, 9vw, 72px); line-height: 1; letter-spacing: -0.02em; }
+.hero-num small { font-size: 0.45em; font-weight: 500; color: var(--ink-2); margin-left: 2px; }
+.delta { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.delta b { font-family: var(--f-data); font-weight: 500; color: var(--ink); }
+
+.focus { border-left: 1px solid var(--rule); padding-left: 24px; min-width: 0; }
+.focus-label { font-size: 12px; color: var(--muted); letter-spacing: 0.08em; margin: 0; }
+.focus-name { font-family: var(--f-display); font-size: 22px; font-weight: 600; margin: 0 0 10px; line-height: 1.25; text-wrap: balance; }
+.focus-name small { display: block; font-family: var(--f-body); font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 10px; }
+.stat span { display: block; font-size: 12px; color: var(--muted); }
+.stat b { font-family: var(--f-data); font-size: 20px; font-weight: 500; }
+.stat small { font-size: 12px; color: var(--ink-2); margin-left: 3px; }
+.story { margin: 0; font-size: 14.5px; color: var(--ink-2); max-width: 62ch; }
+.story b { color: var(--ink); font-weight: 700; }
+
+/* Panels */
+.panel { background: var(--surface); border-radius: 12px; padding: 18px 20px 16px; box-shadow: 0 0 0 1px var(--rule); min-width: 0; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 13px; margin-bottom: 8px; }
+.crumbs button {
+  font: inherit; border: 0; background: transparent; color: var(--ink-2); padding: 2px 6px; border-radius: 6px; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px;
+}
+.crumbs button:hover { color: var(--ink); background: var(--chip); }
+.crumbs .sep { color: var(--muted); }
+.crumbs .here { color: var(--ink); font-weight: 700; padding: 2px 6px; }
+.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; margin-bottom: 10px; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 19px; margin: 0; text-wrap: balance; }
+h2 em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 15px; margin-left: 6px; }
+.hint { font-size: 12.5px; color: var(--muted); margin: 0; }
+.head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dl-btn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.dl-btn:hover { border-color: var(--axis); background: var(--chip); }
+.dl-btn:disabled { opacity: 0.6; cursor: progress; }
+.dl-btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.dl-btn.primary:hover { background: var(--ink-2); border-color: var(--ink-2); }
+.dl-btn[aria-expanded="true"] { background: var(--chip); }
+.custom-panel { display: grid; gap: 12px; }
+.cp-head { display: grid; gap: 4px; }
+.cp-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 22px; align-items: start; }
+.cp-tree-wrap { display: grid; gap: 8px; min-width: 0; }
+.cp-tree-wrap input[type="search"] { font: inherit; font-size: 13.5px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); min-width: 0; }
+.cp-tree { max-height: 340px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 8px; padding: 6px 8px; display: grid; gap: 1px; }
+.cp-node { display: flex; align-items: center; gap: 4px; font-size: 13.5px; min-width: 0; }
+.cp-node label { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.cp-node label:hover { background: var(--hover); }
+.cp-node label span { overflow-wrap: anywhere; }
+.cp-node small { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.cp-node label.blocked { cursor: not-allowed; color: var(--muted); }
+.cp-tog { font: inherit; width: 22px; height: 22px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; border-radius: 4px; flex: none; padding: 0; }
+.cp-tog:hover { background: var(--chip); }
+.cp-tog-sp { width: 22px; flex: none; }
+.cp-group { font-size: 12px; color: var(--muted); padding: 8px 4px 2px; margin-top: 4px; border-top: 1px solid var(--rule); }
+.cp-side { display: grid; gap: 10px; min-width: 0; }
+.cp-count { margin: 0; font-size: 12.5px; color: var(--muted); }
+.cp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cp-list li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13.5px; }
+.cp-list li i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+.cp-list small { color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+.cp-btns { display: inline-flex; gap: 2px; }
+.cp-btns button { font: inherit; font-size: 13px; width: 26px; height: 26px; padding: 0; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 6px; cursor: pointer; }
+.cp-btns button:disabled { opacity: 0.35; cursor: default; }
+.cp-empty { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+.cp-only { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+.cp-only input { margin-top: 3px; }
+@media (max-width: 760px) { .cp-body { grid-template-columns: minmax(0, 1fr); } }
+/* 漲幅走勢：每個指標的折線／柱狀切換、漲幅表 */
+.gp-tools { display: inline-flex; align-items: center; gap: 6px; }
+.gp-type { display: inline-flex; background: var(--chip); border-radius: 6px; padding: 2px; gap: 2px; }
+.gp-type button { font: inherit; font-size: 12px; border: 0; background: transparent; color: var(--ink-2); padding: 2px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.gp-type button:hover { color: var(--ink); background: var(--surface); }
+.gp-type button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.cp-list li i.gp-line { height: 3px; border-radius: 2px; }
+.legend .gp-key-line { width: 16px; height: 3px; border-radius: 2px; }
+.grow-row { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(64px, 96px)); gap: 12px; align-items: center; padding: 7px 6px; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.grow-row.head { font-size: 12px; color: var(--muted); letter-spacing: 0.04em; padding-top: 0; }
+@media (max-width: 600px) { .grow-row { grid-template-columns: minmax(0, 1fr) repeat(4, 48px); gap: 6px; font-size: 13px; } .grow-row .num { font-size: 12px; } .grow-row .name small .en { display: none; } }
+.export-panel { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
+.ex-head { display: grid; gap: 2px; }
+.ex-head h3 { font-family: var(--f-display); font-size: 16px; font-weight: 600; margin: 0; }
+.ex-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px 22px; align-items: start; }
+.ex-preview { display: grid; gap: 6px; min-width: 0; }
+.ex-preview img { width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--rule); background: #FFFFFF; }
+.ex-form { display: grid; gap: 10px; min-width: 0; }
+.ex-field { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
+.ex-field select { font: inherit; font-size: 13.5px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ex-warn { margin: 0; font-size: 13px; color: var(--ink); background: var(--chip); border-radius: 8px; padding: 6px 10px; }
+.ex-label { margin: 0; font-size: 12px; color: var(--muted); }
+.ex-items { display: grid; gap: 6px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+.ex-row { display: grid; grid-template-columns: 18px 28px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ex-row input[type="color"] { width: 28px; height: 24px; padding: 2px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.ex-row input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.ex-row input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.ex-row input[type="color"]::-moz-color-swatch { border: 0; border-radius: 3px; }
+.ex-row input[type="color"]:disabled { opacity: 0.45; cursor: default; }
+.ex-row i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+.ex-row i.line-key { height: 2px; border-radius: 1px; background: var(--ink); }
+.ex-row input[type="text"] { font: inherit; font-size: 13.5px; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ex-row input[type="text"]:disabled { opacity: 0.5; }
+.ex-row.off i { opacity: 0.45; }
+.ex-spacer { width: 18px; }
+.ex-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 下載設定：尺寸、圖例位置切換（不用 .seg，避免和頁面上方的檢視切換混在一起）、字體、Y 軸範圍、色票 */
+.ex-form { position: relative; }
+.ex-seg { display: inline-flex; flex-wrap: wrap; background: var(--chip); border-radius: 8px; padding: 2px; gap: 2px; }
+.ex-seg button { font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--ink-2); padding: 4px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.ex-seg button:hover { color: var(--ink); background: var(--surface); }
+.ex-seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 500; }
+.ex-fonts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.ex-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13.5px; color: var(--ink-2); }
+.ex-range input[type="number"] { font: inherit; font-size: 13.5px; width: 92px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
+.ex-range .dl-btn { padding: 3px 10px; }
+.ex-row button.ex-color { width: 28px; height: 24px; padding: 0; border: 1px solid var(--muted); border-radius: 6px; cursor: pointer; box-shadow: inset 0 0 0 2px var(--surface); }
+.ex-row button.ex-color:disabled { opacity: 0.45; cursor: default; }
+.ex-palette { position: absolute; z-index: 60; display: grid; grid-template-columns: repeat(6, 28px); gap: 6px; padding: 10px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); }
+.ex-palette .ex-sw { width: 28px; height: 28px; padding: 0; border: 1px solid var(--muted); border-radius: 6px; cursor: pointer; }
+.ex-palette .ex-sw[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ex-palette .ex-sw-reset { grid-column: 1 / -1; font-size: 12.5px; padding: 3px 10px; }
+@media (max-width: 760px) { .ex-body { grid-template-columns: minmax(0, 1fr); } }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.legend .line-key { width: 16px; height: 2px; border-radius: 1px; background: var(--ink); }
+.legend .lg, .legend .lg-static { font: inherit; display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--ink-2); padding: 2px 5px; margin: -2px -5px; border-radius: 6px; }
+.legend .lg { cursor: pointer; }
+.legend .lg:hover { background: var(--chip); color: var(--ink); }
+.legend .lg[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
+.legend .lg-reset { font: inherit; font-size: 12.5px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 1px 10px; cursor: pointer; }
+.legend .lg-reset:hover { border-color: var(--axis); }
+
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; outline: none; }
+.chart text { font-family: var(--f-data); font-size: 11px; fill: var(--muted); }
+.chart .yr { fill: var(--ink-2); font-weight: 500; }
+.chart .seg.drill { cursor: pointer; }
+.chart .seg.drill:hover { opacity: 0.82; }
+.tip {
+  position: absolute; pointer-events: none; min-width: 230px; max-width: 320px; background: var(--surface); color: var(--ink);
+  border-radius: 10px; box-shadow: 0 0 0 1px var(--rule), 0 8px 24px rgba(10, 20, 30, 0.14);
+  padding: 10px 12px; font-size: 12.5px; z-index: 2;
+}
+.tip h3 { margin: 0 0 6px; font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; gap: 12px; }
+.tip h3 b { font-family: var(--f-data); font-weight: 500; }
+.tip div { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 2px 0; color: var(--ink-2); }
+.tip div.on { color: var(--ink); font-weight: 700; }
+.tip div i { width: 10px; height: 10px; border-radius: 3px; }
+.tip div i.ring { box-shadow: inset 0 0 0 1px var(--axis); }
+.tip div b { font-family: var(--f-data); font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tip p { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; }
+
+/* Driver ledger */
+.ledger { display: grid; }
+.row {
+  display: grid; grid-template-columns: minmax(0, 1.7fr) 84px 76px minmax(110px, 1.8fr) 78px;
+  gap: 12px; align-items: center; padding: 7px 6px; border-bottom: 1px solid var(--rule); font-size: 14px;
+  border-radius: 6px;
+}
+.row.head { font-size: 12px; color: var(--muted); letter-spacing: 0.04em; padding-top: 0; }
+.row.head .num { text-align: right; }
+.row.drillable { cursor: pointer; }
+.row.drillable:hover { background: var(--hover); }
+.row.total { border-bottom: 0; border-top: 1px solid var(--axis); font-weight: 700; border-radius: 0; }
+.row.resid { color: var(--ink-2); }
+.row.muted { opacity: 0.5; }
+.name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.name i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.name i.ring { box-shadow: inset 0 0 0 1px var(--axis); }
+.name > span { overflow-wrap: anywhere; min-width: 0; }
+.name small { color: var(--muted); font-size: 11.5px; display: block; line-height: 1.35; font-weight: 400; }
+.chev { flex: none; margin-left: auto; color: var(--muted); font-family: var(--f-data); font-size: 16px; padding-left: 6px; }
+.row.drillable:hover .chev { color: var(--ink); }
+.num { font-family: var(--f-data); font-variant-numeric: tabular-nums; text-align: right; font-size: 13.5px; }
+.num.dim { color: var(--ink-2); }
+.bar { position: relative; height: 14px; }
+.bar::before { content: ""; position: absolute; left: 50%; top: -6px; bottom: -6px; width: 1px; background: var(--axis); }
+.bar i { position: absolute; top: 1px; height: 12px; }
+.bar i.pos { border-radius: 0 4px 4px 0; }
+.bar i.neg { border-radius: 4px 0 0 4px; }
+.sortbar { display: flex; align-items: center; gap: 8px; }
+
+/* Notes */
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 28px; font-size: 13.5px; color: var(--ink-2); }
+.notes h3 { font-family: var(--f-display); font-size: 15px; font-weight: 600; color: var(--ink); margin: 0 0 4px; }
+.notes p, .notes ol { margin: 0; max-width: 62ch; }
+.notes ol { padding-left: 1.2em; }
+.notes code { font-family: var(--f-data); font-size: 12.5px; background: var(--chip); padding: 1px 5px; border-radius: 4px; }
+
+@media (max-width: 820px) {
+  .reading { grid-template-columns: minmax(0, 1fr); }
+  .focus { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 14px; }
+}
+@media (max-width: 600px) {
+  body { padding-block: 18px 36px; }
+  .panel { padding: 14px 12px 12px; }
+  .row { grid-template-columns: minmax(0, 1.5fr) minmax(64px, 1.1fr) 66px; gap: 8px; }
+  .row .c-w, .row .c-chg { display: none; }
+  .row .name small .en { display: none; }
+  .controls { gap: 10px 14px; }
+  .ctl-label { display: none; }
+  .stat b { font-size: 17px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar i { transition: left 220ms ease, width 220ms ease; }
+}
+</style>
+<style>
+/* CPI 版新增：季調差異斜線、補值標示、空月份說明 */
+.hatch { background: repeating-linear-gradient(135deg, var(--other) 0 2px, transparent 2px 4.5px) !important; box-shadow: inset 0 0 0 1px var(--other); }
+.flag { display: inline-block; font-size: 11px; line-height: 1.5; padding: 0 6px; border-radius: 999px; background: var(--chip); color: var(--ink-2); margin-left: 4px; white-space: nowrap; }
+.flag.sub { background: transparent; box-shadow: inset 0 0 0 1px var(--axis); }
+.gapnote { margin: 6px 0 0; font-size: 13.5px; color: var(--ink-2); background: var(--chip); border-radius: 8px; padding: 6px 10px; }
+.hero-num.na { color: var(--muted); font-size: clamp(36px, 6vw, 48px); }
+.seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+.seg button:disabled:hover { background: transparent; color: var(--ink-2); }
+.tip p.warn { color: var(--ink-2); }
+.tip .sub-mark { color: var(--muted); font-weight: 400; }
+.row .num.na { color: var(--muted); }
+</style>
+
+<div class="wrap">
+  <header class="masthead">
+    <div>
+      <p class="eyebrow">美國 CPI 物價 · 細項貢獻度拆解</p>
+      <h1>CPI Driver <span>原型</span></h1>
+    </div>
+    <div class="meta">
+      <span class="tag" id="vintage"></span>
+      <span class="tag">BLS CPI-U · 美國城市平均 · 月資料</span>
+      <span class="tag" id="next-release" hidden></span>
+    </div>
+  </header>
+
+  <nav class="controls" aria-label="檢視設定">
+    <div class="ctl"><span class="ctl-label">指數</span>
+      <div class="seg" data-key="index">
+        <button type="button" id="ix-cpi" data-v="cpi">CPI</button>
+        <button type="button" id="ix-core" data-v="core">核心 CPI</button>
+        <button type="button" id="ix-general" data-v="general">通用分類</button>
+        <button type="button" id="ix-custom" data-v="custom" disabled title="下一次預覽加入">自訂</button>
+        <button type="button" id="ix-growth" data-v="growth" disabled title="下一次預覽加入">漲幅走勢</button>
+      </div></div>
+    <div class="ctl"><span class="ctl-label">變動</span>
+      <div class="seg" data-key="mode">
+        <button type="button" id="md-yoy" data-v="yoy">年增率</button>
+        <button type="button" id="md-mom" data-v="mom">月增率</button>
+      </div></div>
+    <div class="ctl"><span class="ctl-label">期間</span>
+      <div class="seg" data-key="range">
+        <button type="button" id="rg-12" data-v="12">12 個月</button>
+        <button type="button" id="rg-24" data-v="24">24 個月</button>
+        <button type="button" id="rg-all" data-v="all">全部</button>
+        <button type="button" id="rg-custom" data-v="custom">自訂</button>
+      </div>
+      <span class="custom-range" id="custom-range" hidden>
+        <select id="from" aria-label="起始月份"></select>
+        <span>至</span>
+        <select id="to" aria-label="結束月份"></select>
+      </span></div>
+  </nav>
+
+  <section class="reading" aria-live="polite">
+    <div>
+      <div class="stepper">
+        <button type="button" id="prev" aria-label="上一個月">‹</button>
+        <select id="month" aria-label="選擇月份"></select>
+        <button type="button" id="next" aria-label="下一個月">›</button>
+      </div>
+      <p class="hero-label" id="hero-label"></p>
+      <div class="hero">
+        <div class="hero-num" id="hero-num">–</div>
+        <div class="delta" id="hero-delta"></div>
+      </div>
+      <p class="gapnote" id="hero-gap" hidden></p>
+    </div>
+    <div class="focus">
+      <p class="focus-label" id="focus-label">目前展開</p>
+      <h2 class="focus-name" id="focus-name"></h2>
+      <div class="stats" id="stats"></div>
+      <p class="story" id="story"></p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <nav class="crumbs" id="crumbs" aria-label="展開路徑"></nav>
+    <div class="panel-head">
+      <h2 id="chart-title"></h2>
+      <div class="head-tools">
+        <p class="hint" id="chart-hint"></p>
+        <button type="button" class="dl-btn" id="download" disabled title="下一次預覽加入">下載圖表</button>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="chart" id="chart"><div class="tip" id="tip" hidden></div></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2 id="ledger-title"></h2>
+      <div class="sortbar" id="sortbar"><span class="ctl-label">排序</span>
+        <div class="seg" data-key="sort">
+          <button type="button" id="st-contrib" data-v="contrib">依貢獻</button>
+          <button type="button" id="st-table" data-v="table">依 BLS 項目順序</button>
+        </div></div>
+    </div>
+    <div class="ledger" id="ledger" role="table" aria-label="細項貢獻表"></div>
+  </section>
+
+  <section class="notes">
+    <div>
+      <h3>計算方法</h3>
+      <p>權重用 BLS 每年 12 月的相對重要性表，依各項目未季調指數推算到每個月。年增率貢獻用未季調指數，跨 1 月換權重時分兩段計算；月增率貢獻用季調漲幅乘上月的季調權重，和 BLS 新聞稿的做法相同。貢獻度在 182 個最細項目上計算，上層是底下最細項目的加總，單位都是「對 CPI 總指數的百分點」。</p>
+    </div>
+    <div>
+      <h3>季調差異與計算差異</h3>
+      <p>季調後的子項加總不會剛好等於上層，所以月增率在每一層都畫一塊灰色斜線的「季調差異」，讓柱子加總等於該層自己的季調月增率貢獻；沒有官方季調數字的上層，總計就是子項加總。年增率的各項加總和 BLS 官方年增率只差很小的「計算差異」（四捨五入與權重推算造成），只在提示框與列表顯示。</p>
+    </div>
+    <div>
+      <h3>樹狀結構與特殊項目</h3>
+      <p>層級依 BLS 項目代碼表，最細到有指數的項目。BLS 表上沒有指數的「未抽樣」項目，權重按同層有指數項目的比例分配；上層只有一個有指數的子項時（自有住宅設算租金、個人照護服務），直接用上層自己的指數與權重。因為這樣分配，少數項目的權重和 BLS 公布的相對重要性略有不同。核心模式剔除食品與能源，被剔除部分子項的層級會改名，例如「住宅（排除家用能源）」。</p>
+    </div>
+    <div>
+      <h3>通用分類</h3>
+      <p>把整體 CPI 分成食品、能源、核心商品、核心服務四組，對應 BLS 的彙總序列 SAF1、SA0E、SACL1E、SASLE，四組互不重疊、加總就是整體 CPI。酒類屬於核心商品。往下展開時，核心商品與核心服務依 BLS 的 8 大類分組，只保留屬於該組的項目。</p>
+    </div>
+    <div>
+      <h3>沒有數字的月份</h3>
+      <p>BLS 沒有發布 2025 年 10 月資料（2025 年聯邦政府停擺），所以 2025 年 10 月、11 月的月增率與 2026 年 10 月的年增率留空。個別項目某月沒有指數時，由上層反推：上層的變動扣掉同層其他項目的變動，剩下的就是這個項目的變動；用到這些月份的數字會標示「由上層反推」。</p>
+    </div>
+    <div>
+      <h3>資料來源與更新</h3>
+      <ol>
+        <li>資料來自 BLS Public Data API：CPI-U、美國城市平均，季調與未季調指數，月資料。排程每個工作日檢查一次，BLS 發布新數字後自動更新。</li>
+        <li>每年 2 月 BLS 會修正過去 5 年的季調因子，本頁每次都重抓 2016 年起的完整歷史。</li>
+        <li>越細的項目樣本越少，數字波動越大，解讀時請留意。</li>
+      </ol>
+    </div>
+  </section>
+</div>
+
+<script>
+const DATA = /*DATA*/null;
+/*COMPUTE*/
+
+(() => {
+  const T = DATA.months.length;
+  const N = new Map(DATA.nodes.map(n => [n.id, n]));
+  const ROOT = "SA0";
+  const GAP_NOTES = { "2025-10": "2025 年聯邦政府停擺" };
+  const OFF_NSA = DATA.official.cpi.nsa;
+  const GROUP_ZH = { food: "食品", energy: "能源", cg: "核心商品", cs: "核心服務" };
+  const GROUP_EN = { food: "Food", energy: "Energy", cg: "Commodities less food and energy commodities", cs: "Services less energy services" };
+  const GROUP_CODE = { food: "SAF1", energy: "SA0E", cg: "SACL1E", cs: "SASLE" };
+
+  // 每個節點底下的最細項目
+  const leafIds = new Map();
+  (function collect(id) {
+    const n = N.get(id);
+    const r = n.lf ? [id] : n.kids.flatMap(collect);
+    leafIds.set(id, r);
+    return r;
+  })(ROOT);
+  const groupOf = l => N.get(l).group;
+  const isCore = l => groupOf(l) === "cg" || groupOf(l) === "cs";
+
+  // ---------- 三種檢視的樹：CPI、核心 CPI、通用分類 ----------
+  // 每個檢視各自有 kids、parent、label、leaves、own（季調月增率總計線）、自身漲幅的指數
+  // 虛擬節點：通用分類的四組（"@food"…）、只含某一組項目的上層（"SAH|cg"，例如「住宅（核心商品）」）
+  function makeView(key, root, src, rootLabel, kidsOfTree, info) {
+    const v = { key, root, src, kids: new Map(), parent: new Map(), label: new Map(), en: new Map(), leaves: new Map(), info: new Map() };
+    (function walk(id, p) {
+      v.parent.set(id, p);
+      const k = kidsOfTree(id);
+      v.kids.set(id, k);
+      for (const c of k) walk(c, id);
+    })(root, null);
+    for (const id of v.kids.keys()) info(v, id);
+    v.label.set(root, rootLabel);
+    return v;
+  }
+  // 「只剩一個子項的層級直接跳過」：k 是部分符合的上層且只有一個子項時，換成那個子項（可連續）
+  function skipSingles(list, kidsFn, partial) {
+    return list.map(c => { let x = c; while (partial(x) && kidsFn(x).length === 1) x = kidsFn(x)[0]; return x; });
+  }
+  const treeNode = id => N.has(id) && !id.includes("|");
+  // 被剔除的部分：完全不在範圍內的最大子樹名稱（例如「家用能源」）
+  function removedNames(id, keep) {
+    const out = [];
+    (function walk(x) {
+      const ls = leafIds.get(x);
+      if (!ls.some(keep)) { out.push(N.get(x).zh); return; }
+      if (ls.every(keep)) return;
+      N.get(x).kids.forEach(walk);
+    })(id);
+    return out;
+  }
+
+  const VIEWS = {};
+  // CPI：BLS 的樹
+  VIEWS.cpi = makeView("cpi", ROOT, "cpi", "消費者物價指數（CPI）", id => N.get(id).kids, (v, id) => {
+    const n = N.get(id);
+    v.label.set(id, n.zh); v.en.set(id, n.en); v.leaves.set(id, leafIds.get(id));
+    v.info.set(id, { node: n, own: id === ROOT ? DATA.totals.cpi.mom : (DATA.own.cpi[id] || null), nsa: n.nsa, sa: n.sa, note: `${n.en} · ${id}` });
+  });
+  // 核心 CPI：剔除食品與能源底下的最細項目；部分剔除的層級改名，只剩一個子項的層級跳過
+  (function () {
+    const partial = id => leafIds.get(id).some(isCore) && !leafIds.get(id).every(isCore);
+    const raw = id => N.get(id).kids.filter(c => leafIds.get(c).some(isCore));
+    const kids = id => skipSingles(raw(id), raw, partial);
+    VIEWS.core = makeView("core", ROOT, "core", "核心 CPI（排除食品與能源）", kids, (v, id) => {
+      const n = N.get(id), part = partial(id) && id !== ROOT;
+      const rm = part ? removedNames(id, isCore) : [];
+      v.label.set(id, part ? `${n.zh}（排除${rm.join("、")}）` : n.zh);
+      v.en.set(id, n.en);
+      v.leaves.set(id, leafIds.get(id).filter(isCore));
+      v.info.set(id, id === ROOT
+        ? { node: n, own: DATA.totals.core.mom, nsa: DATA.official.core.nsa, sa: DATA.official.core.sa, note: "All items less food and energy · SA0L1E" }
+        : part ? { node: n, own: null, synth: true, note: `${n.en} · ${id}，已剔除${rm.join("、")}` }
+          : { node: n, own: DATA.own.core[id] || null, nsa: n.nsa, sa: n.sa, note: `${n.en} · ${id}` });
+    });
+  })();
+  // 通用分類：食品、能源、核心商品、核心服務四組；各組往下依 BLS 的 8 大類分，只保留屬於該組的項目
+  (function () {
+    const G = "G";
+    const inG = g => l => groupOf(l) === g;
+    const pure = (id, g) => leafIds.get(id).every(inG(g));
+    function gk(id, g) {               // id 底下屬於 g 的子項：全部屬於 g 的用原節點，部分屬於的用虛擬節點
+      const base = id.split("|")[0];
+      return N.get(base).kids.filter(c => leafIds.get(c).some(inG(g))).map(c => pure(c, g) ? c : `${c}|${g}`);
+    }
+    const isVirt = id => id.includes("|");
+    function kids(id) {
+      if (id === G) return ["@food", "@energy", "@cg", "@cs"];
+      if (id.startsWith("@")) {
+        const g = id.slice(1);
+        let k = skipSingles(gk(ROOT, g), x => gk(x, g), isVirt);
+        while (k.length === 1) k = treeNode(k[0]) ? N.get(k[0]).kids : gk(k[0], g);   // 例如食品只有 SAF1 → 用它的子項
+        return k;
+      }
+      if (isVirt(id)) { const g = id.split("|")[1]; return skipSingles(gk(id, g), x => gk(x, g), isVirt); }
+      return N.get(id).kids;
+    }
+    VIEWS.general = makeView("general", G, "cpi", "CPI（通用分類）", kids, (v, id) => {
+      if (id === G) {
+        v.en.set(id, "All items"); v.leaves.set(id, leafIds.get(ROOT));
+        v.info.set(id, { own: DATA.totals.cpi.mom, nsa: DATA.official.cpi.nsa, sa: DATA.official.cpi.sa, note: "食品、能源、核心商品、核心服務 · BLS 彙總序列 SAF1、SA0E、SACL1E、SASLE" });
+      } else if (id.startsWith("@")) {
+        const g = id.slice(1), off = DATA.official[g];
+        v.label.set(id, GROUP_ZH[g]); v.en.set(id, GROUP_EN[g]);
+        v.leaves.set(id, leafIds.get(ROOT).filter(inG(g)));
+        v.info.set(id, { own: g === "food" ? DATA.own.cpi.SAF1 : DATA.own.cpi[id], nsa: off.nsa, sa: off.sa, note: `${GROUP_EN[g]} · BLS 彙總序列 ${GROUP_CODE[g]}` });
+      } else if (isVirt(id)) {
+        const [base, g] = id.split("|"), n = N.get(base);
+        v.label.set(id, `${n.zh}（${GROUP_ZH[g]}）`); v.en.set(id, n.en);
+        v.leaves.set(id, leafIds.get(base).filter(inG(g)));
+        v.info.set(id, { node: n, own: null, synth: true, note: `${n.en} · ${base}，只含${GROUP_ZH[g]}` });
+      } else {
+        const n = N.get(id);
+        v.label.set(id, n.zh); v.en.set(id, n.en); v.leaves.set(id, leafIds.get(id));
+        v.info.set(id, { node: n, own: DATA.own.cpi[id] || null, nsa: n.nsa, sa: n.sa, note: `${n.en} · ${id}` });
+      }
+    });
+  })();
+
+  const state = { index: "cpi", mode: "yoy", range: "24", from: null, to: null, sort: "contrib", t: T - 1, node: ROOT };
+  const V = () => VIEWS[state.index];
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const monthLabel = t => { const [y, m] = DATA.months[t].split("-"); return `${y} 年 ${+m} 月`; };
+  const monthName = m => { const [y, mm] = m.split("-"); return `${y} 年 ${+mm} 月`; };
+  const firstValid = () => state.mode === "yoy" ? 12 : 1;
+  const modeWord = () => state.mode === "yoy" ? "年增率" : "月增率";
+  const lag = () => state.mode === "yoy" ? 12 : 1;
+  const indexWord = () => state.index === "core" ? "核心 CPI" : "CPI";
+  const totals = () => DATA.totals[V().src];
+  const contribOf = l => DATA.contrib[V().src][l];
+
+  // 每一層各自記住哪些項目被隱藏；重新整理網頁後恢復全部顯示
+  const hiddenByLevel = new Map(), lineOffByLevel = new Set();
+  const levelKey = () => `${state.index}|${state.node}`;
+  function hiddenSet() {
+    const k = levelKey();
+    if (!hiddenByLevel.has(k)) hiddenByLevel.set(k, new Set());
+    return hiddenByLevel.get(k);
+  }
+  const lineShown = () => !lineOffByLevel.has(levelKey());
+
+  // ---------- 計算（都只是加總；貢獻度已在 Python 算好） ----------
+  const kidsOf = id => V().kids.get(id) || [];
+  const parentOf = id => V().parent.get(id);
+  const label = id => V().label.get(id);
+  const isLeaf = id => !kidsOf(id).length;
+  const gapAt = t => gapReason(DATA.months, OFF_NSA, t, state.mode, GAP_NOTES);
+  // 節點在 t 月對總指數的貢獻：底下最細項目加總
+  const contrib = (id, t) => sumAt(V().leaves.get(id).map(l => contribOf(l)[state.mode]), t);
+  // 相對重要性（上月）：占總指數的 %
+  const wTot = {};
+  function weightShare(id, t) {
+    if (t < 1) return null;
+    const k = `${V().src}|${t - 1}`;
+    if (!(k in wTot)) wTot[k] = sumAt(Object.values(DATA.contrib[V().src]).map(c => c.w), t - 1);
+    const w = sumAt(V().leaves.get(id).map(l => contribOf(l).w), t - 1);
+    return w === null || !wTot[k] ? null : w / wTot[k] * 100;
+  }
+  // 自身漲幅：年增率用未季調指數，月增率用季調（沒有季調序列時用未季調）；
+  // 部分剔除的上層沒有官方指數，用子項合成（貢獻加總 ÷ 權重）
+  function ownChange(id, t) {
+    const inf = V().info.get(id);
+    if (inf.synth) {
+      const c = contrib(id, t);
+      const base = t - lag();
+      if (c === null || base < 0) return null;
+      const k = `${V().src}|${base}`;
+      if (!(k in wTot)) wTot[k] = sumAt(Object.values(DATA.contrib[V().src]).map(x => x.w), base);
+      const w = sumAt(V().leaves.get(id).map(l => contribOf(l).w), base);
+      return w ? c / (w / wTot[k] * 100) * 100 : null;
+    }
+    const s = state.mode === "yoy" ? inf.nsa : (inf.sa || inf.nsa);
+    return pctChange(s, t, lag());
+  }
+  const noSA = id => { const inf = V().info.get(id); return state.mode === "mom" && !inf.synth && !inf.sa; };
+  const flagOf = (id, t) => { const inf = V().info.get(id); return inf.node ? subFlag(inf.node, DATA.months, t, state.mode) : null; };
+
+  // 一層的總計：最上層用 BLS 官方；月增率時有自己季調數字的上層用它，差額是「季調差異」；其餘用子項加總
+  function levelTotal(id, t, kidsSum) {
+    const top = id === V().root;
+    if (state.mode === "yoy") {
+      if (!top) return { total: kidsSum, kind: "sum" };
+      const off = totals().yoy[t];
+      return { total: off, kind: "official", resid: ok(off) && ok(kidsSum) ? off - kidsSum : null };
+    }
+    const own = V().info.get(id).own;
+    if (!own) return { total: kidsSum, kind: "sum", noOwn: true };
+    const o = own[t];
+    return { total: o, kind: top ? "official" : "own", sadiff: ok(o) && ok(kidsSum) ? o - kidsSum : null };
+  }
+
+  // 目前節點的子項顏色：依序配色，超過 9 項時把相對重要性最小的併入「其他」
+  const CORP = ["#156082", "#E97132", "#196B24", "#0F9ED5", "#A02B93", "#4EA72E", "#00897B", "#FF8080", "#C8102E"];
+  const OTHER_HEX = "#9AA2AE";
+  function colorPlan(id) {
+    const kids = kidsOf(id);
+    const map = new Map(), hex = new Map();
+    let folded = new Set();
+    if (kids.length > CORP.length) {
+      const wt = k => weightShare(k, T - 1) || 0;
+      const ranked = [...kids].sort((a, b) => wt(b) - wt(a));
+      folded = new Set(ranked.slice(CORP.length - 1));
+    }
+    let slot = 0;
+    const slots = new Map();
+    for (const k of kids) {
+      if (folded.has(k)) { map.set(k, "var(--other)"); hex.set(k, OTHER_HEX); slots.set(k, "other"); }
+      else { slot++; map.set(k, `var(--s${slot})`); hex.set(k, CORP[slot - 1]); slots.set(k, slot); }
+    }
+    return { map, hex, folded, slot: slots };
+  }
+
+  function snapshot(t) {
+    const gap = gapAt(t);
+    const rows = kidsOf(state.node).map((id, k) => ({
+      id, order: k, name: label(id), en: V().en.get(id),
+      contrib: gap ? null : contrib(id, t),
+      weight: weightShare(id, t),
+      change: gap ? null : ownChange(id, t),
+      flag: gap ? null : flagOf(id, t),
+      noSA: noSA(id),
+      drill: !isLeaf(id),
+    }));
+    const kidsSum = gap ? null : sumAt(rows.map(r => [r.contrib]), 0);
+    const lt = levelTotal(state.node, t, kidsSum);
+    return {
+      gap, rows, kidsSum, ...lt,
+      isRoot: state.node === V().root,
+      headline: totals()[state.mode][t],
+      nodeWeight: state.node === V().root ? 100 : weightShare(state.node, t),
+      nodeChange: gap ? null : ownChange(state.node, t),
+      nodeFlag: gap ? null : flagOf(state.node, t),
+    };
+  }
+
+  // ---------- 期間 ----------
+  function rangeBounds() {
+    const fv = firstValid();
+    if (state.range === "custom") {
+      let a = DATA.months.indexOf(state.from), z = DATA.months.indexOf(state.to);
+      if (a < 0) a = Math.max(fv, T - 24);
+      if (z < 0) z = T - 1;
+      a = Math.max(fv, a);
+      z = Math.max(a, Math.min(T - 1, z));
+      return [a, z];
+    }
+    return [state.range === "all" ? fv : Math.max(fv, T - +state.range), T - 1];
+  }
+  function clampT() {
+    const [a, z] = rangeBounds();
+    if (state.t < a || state.t > z) state.t = z;
+  }
+
+  // ---------- 導覽 ----------
+  function pathTo(id) { const p = []; while (id != null) { p.unshift(id); id = parentOf(id); } return p; }
+  // 換到另一個檢視時，找最接近的對應節點：先找同一個節點，再往 BLS 樹的上層找
+  function baseCode(id) {
+    if (id === "G" || id === "@energy" || id === "@cg" || id === "@cs") return ROOT;
+    if (id === "@food") return "SAF1";
+    return id.split("|")[0];
+  }
+  function normalize(id) {
+    const v = V();
+    if (id == null || !v.kids.has(id)) {
+      let x = id == null ? ROOT : baseCode(id);
+      while (x != null && !v.kids.has(x)) x = N.has(x) ? N.get(x).p : null;
+      id = x == null || x === ROOT ? v.root : x;
+    }
+    if (isLeaf(id)) id = parentOf(id);
+    return id == null ? v.root : id;
+  }
+  function syncHash() {
+    try {
+      const h = state.index === "cpi" && state.node === ROOT ? "" : `${state.index}:${state.node}`;
+      if (decodeURIComponent(location.hash.replace("#", "")) !== h) location.hash = h ? encodeURIComponent(h).replace(/%3A/g, ":").replace(/%40/g, "@").replace(/%7C/g, "|") : "";
+    } catch (e) {}
+  }
+  function drillTo(id, fromHash) {
+    state.node = normalize(id);
+    if (!fromHash) syncHash();
+    render();
+  }
+  function readHash() {
+    const m = /^#(cpi|core|general):(.+)$/.exec(decodeURIComponent(location.hash || ""));
+    return m ? { index: m[1], node: m[2] } : null;
+  }
+  window.addEventListener("hashchange", () => {
+    const h = readHash();
+    if (h) { state.index = h.index; drillTo(h.node, true); }
+    else if (!location.hash) { state.index = "cpi"; drillTo(ROOT, true); }
+  });
+
+  document.querySelectorAll(".seg").forEach(seg => {
+    seg.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b || b.disabled) return;
+      const key = seg.dataset.key;
+      if (key === "range" && b.dataset.v === "custom" && state.range !== "custom") {
+        const [a, z] = rangeBounds();          // 自訂區間從目前看到的期間開始
+        state.from = DATA.months[a]; state.to = DATA.months[z];
+      }
+      state[key] = b.dataset.v;
+      if (state.t < firstValid()) state.t = firstValid();
+      state.node = normalize(state.node);
+      if (key === "index") syncHash();
+      if (key === "range") clampT();
+      render();
+    });
+  });
+  $("from").addEventListener("change", e => {
+    state.from = e.target.value;
+    if (state.from > state.to) state.to = state.from;
+    clampT(); render();
+  });
+  $("to").addEventListener("change", e => {
+    state.to = e.target.value;
+    if (state.to < state.from) state.from = state.to;
+    clampT(); render();
+  });
+  $("prev").addEventListener("click", () => { if (state.t > firstValid()) { state.t--; render(); } });
+  $("next").addEventListener("click", () => { if (state.t < T - 1) { state.t++; render(); } });
+  $("month").addEventListener("change", e => { state.t = +e.target.value; render(); });
+  $("crumbs").addEventListener("click", e => { const b = e.target.closest("button[data-id]"); if (b) drillTo(b.dataset.id); });
+
+  function syncControls() {
+    document.querySelectorAll(".seg").forEach(seg => {
+      seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(state[seg.dataset.key] === b.dataset.v)));
+    });
+    const opts = [];
+    for (let t = T - 1; t >= firstValid(); t--) opts.push(`<option value="${t}">${monthLabel(t)}${gapAt(t) ? "（無資料）" : ""}</option>`);
+    $("month").innerHTML = opts.join("");
+    $("month").value = String(state.t);
+    $("prev").disabled = state.t <= firstValid();
+    $("next").disabled = state.t >= T - 1;
+    const custom = state.range === "custom";
+    $("custom-range").hidden = !custom;
+    if (custom) {
+      const [a, z] = rangeBounds();
+      const list = [];
+      for (let t = firstValid(); t < T; t++) list.push(`<option value="${DATA.months[t]}">${monthLabel(t)}</option>`);
+      $("from").innerHTML = list.join("");
+      $("to").innerHTML = list.join("");
+      $("from").value = DATA.months[a];
+      $("to").value = DATA.months[z];
+    }
+  }
+
+  // ---------- 頭條與目前節點 ----------
+  const flagHtml = (f, noSa) => (f ? `<span class="flag sub" title="${esc(flagTitle(f))}">${f.label}</span>` : "") + (noSa ? `<span class="flag" title="BLS 沒有這個項目的季調指數，月增率用未季調">未季調</span>` : "");
+  const flagTitle = f => `${f.months.map(monthName).join("、")}的${f.kind === "sa" ? "季調" : "未季調"}指數 BLS 沒有公布，${f.label === "由上層反推" ? "由上層反推（上層的變動扣掉同層其他項目的變動）" : "以上層指數的漲幅代替"}`;
+  function renderReading(snap) {
+    const t = state.t;
+    const prevOk = t - 1 >= firstValid() ? totals()[state.mode][t - 1] : null;
+    $("hero-label").textContent = `${indexWord()} 物價${modeWord()}${state.mode === "mom" ? "（季調）" : ""} · ${monthLabel(t)} · BLS 官方`;
+    const head = snap.headline;
+    $("hero-num").className = "hero-num" + (ok(head) ? "" : " na");
+    $("hero-num").innerHTML = ok(head) ? `${plain(head, 2)}<small>%</small>` : "—";
+    $("hero-delta").innerHTML = ok(head) && ok(prevOk) ? `較上月 <b>${signed(head - prevOk, 2)}</b> 個百分點` : "";
+    $("hero-gap").hidden = !snap.gap;
+    $("hero-gap").textContent = snap.gap;
+
+    const inf = V().info.get(state.node);
+    $("focus-name").innerHTML = `${esc(label(state.node))}<small>${esc(inf.note)}${inf.synth ? " · 自身漲幅由子項合成" : ""}${snap.nodeFlag ? " · " + esc(snap.nodeFlag.label) : ""}</small>`;
+    const shown = snap.isRoot ? snap.headline : snap.total;
+    const d = snap.isRoot ? 2 : decFor([shown]);
+    const ch = snap.nodeChange;
+    $("stats").innerHTML = [
+      [`對${indexWord()}${modeWord()}的貢獻`, ok(shown) ? signed(shown, d) : "—", ok(shown) ? "個百分點" : ""],
+      [`自身${modeWord()}`, ok(ch) ? signed(ch, 2) + "%" : "—", ""],
+      [`占${indexWord()}相對重要性`, fmtWeight(snap.nodeWeight), ""],
+    ].map(([k, v, u]) => `<div class="stat"><span>${k}</span><b>${v}</b>${u ? `<small>${u}</small>` : ""}</div>`).join("");
+
+    if (snap.gap) { $("story").innerHTML = `${esc(snap.gap)}，這個月沒有貢獻度數字。可以用上方的 ‹ › 換到其他月份。`; return; }
+    const rows = snap.rows.filter(r => ok(r.contrib));
+    if (!rows.length) { $("story").innerHTML = ""; return; }
+    const dd = decFor(rows.map(r => r.contrib));
+    const sorted = [...rows].sort((a, b) => b.contrib - a.contrib);
+    const top = sorted[0], bottom = sorted[sorted.length - 1];
+    let s = `底下推升最多的是<b>${esc(top.name)}</b>（${signed(top.contrib, dd)}）`;
+    s += bottom.contrib < 0 ? `，拖累最多的是<b>${esc(bottom.name)}</b>（${signed(bottom.contrib, dd)}）。` : `，${rows.length} 個子項都在推升。`;
+    if (state.mode === "mom" && ok(snap.sadiff)) s += `季調差異 ${signed(snap.sadiff, dd)}。`;
+    $("story").innerHTML = s;
+  }
+
+  // ---------- 堆疊柱狀圖 ----------
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("tabindex", "0");
+  svg.setAttribute("role", "img");
+  $("chart").prepend(svg);
+  svg.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft" && state.t > firstValid()) { state.t--; render(); e.preventDefault(); }
+    if (e.key === "ArrowRight" && state.t < T - 1) { state.t++; render(); e.preventDefault(); }
+    const up = parentOf(state.node);
+    if ((e.key === "Escape" || e.key === "Backspace") && up != null) { drillTo(up); e.preventDefault(); }
+  });
+
+  function niceStep(span) {
+    const raw = span / 5, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / mag;
+    return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
+  }
+  function roundedRect(x, y, w, h, r, end) {
+    if (h <= 0) return "";
+    r = Math.min(r, h, w / 2);
+    if (end === "top") return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+    if (end === "bottom") return `M${x},${y}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w - r}Q${x + w},${y + h} ${x + w},${y + h - r}V${y}Z`;
+    return `M${x},${y}h${w}v${h}h${-w}Z`;
+  }
+
+  const SADIFF = "sadiff";
+  let series = [], segMeta = [], levelHasSadiff = false, levelNoOwn = false;
+  function chartSeries(plan) {
+    const [start, end] = rangeBounds();
+    const kids = kidsOf(state.node);
+    const hid = hiddenSet();
+    const grouped = k => plan.folded.has(k) || hid.has(k);
+    const nGrouped = kids.filter(grouped).length;
+    const lt0 = levelTotal(state.node, end, 0);
+    levelHasSadiff = state.mode === "mom" && !lt0.noOwn;
+    levelNoOwn = state.mode === "mom" && !!lt0.noOwn;
+    segMeta = kids.filter(k => !grouped(k)).map(k => ({ key: k, id: k, slot: plan.slot.get(k), def: label(k), name: label(k), color: plan.map.get(k), hex: plan.hex.get(k), drill: !isLeaf(k) }));
+    if (nGrouped) segMeta.push({ key: "other", id: "other", slot: "other", def: "其他", name: `其他（${nGrouped} 項）`, color: "var(--other)", hex: OTHER_HEX, drill: false });
+    if (levelHasSadiff) segMeta.push({ key: SADIFF, id: SADIFF, slot: SADIFF, def: "季調差異", name: "季調差異", color: "url(#sadiff-hatch)", hex: OTHER_HEX, drill: false, hatch: true });
+    series = [];
+    for (let t = start; t <= end; t++) {
+      const gap = gapAt(t);
+      const vals = new Map();
+      let other = 0, sum = 0, okAll = !gap;
+      if (okAll) for (const k of kids) {
+        const v = contrib(k, t);
+        if (!ok(v)) { okAll = false; break; }
+        sum += v;
+        if (grouped(k)) other += v; else vals.set(k, v);
+      }
+      if (!okAll) { series.push({ t, gap: gap || "這個月沒有數字", vals: new Map(), total: null }); continue; }
+      if (nGrouped) vals.set("other", other);
+      const lt = levelTotal(state.node, t, sum);
+      if (levelHasSadiff && ok(lt.sadiff)) vals.set(SADIFF, lt.sadiff);
+      series.push({ t, gap: "", vals, total: ok(lt.total) ? lt.total : null, resid: lt.resid, sadiff: lt.sadiff, kidsSum: sum });
+    }
+  }
+
+  function drawChart() {
+    const box = $("chart");
+    const W = box.clientWidth;
+    if (!W || !series.length) return;
+    const atRoot = state.node === V().root;
+    const H = W < 520 ? 260 : 320;
+    const m = { l: 50, r: 10, t: 16, b: 40 };
+    let lo = 0, hi = 0;
+    for (const p of series) {
+      let ps = 0, ng = 0;
+      p.vals.forEach(v => v >= 0 ? ps += v : ng += v);
+      hi = Math.max(hi, ps, ok(p.total) ? p.total : 0); lo = Math.min(lo, ng, ok(p.total) ? p.total : 0);
+    }
+    const step = niceStep(hi - lo || 0.01);
+    lo = Math.floor(lo / step - 1e-6) * step; hi = Math.ceil(hi / step + 1e-6) * step;
+    if (lo > -step * 0.5) lo = lo < 0 ? -step : 0;
+    const tickDec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const y = v => m.t + (hi - v) / (hi - lo) * ph;
+    const band = pw / series.length;
+    const bw = Math.max(3, Math.min(24, band * 0.64));
+    const cx = i => m.l + band * i + band / 2;
+
+    let out = `<defs><pattern id="sadiff-hatch" patternUnits="userSpaceOnUse" width="4.5" height="4.5" patternTransform="rotate(45)"><rect width="4.5" height="4.5" style="fill:var(--surface)"/><rect width="2" height="4.5" style="fill:var(--other)"/></pattern></defs>`;
+    for (let v = lo; v <= hi + step * 1e-6; v += step) {
+      const yy = Math.round(y(v)) + 0.5;
+      const zero = Math.abs(v) < step * 1e-6;
+      out += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" style="stroke:var(${zero ? "--axis" : "--rule"})" stroke-width="1"/>`;
+      out += `<text x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${zero ? (0).toFixed(tickDec) : plain(v, tickDec)}</text>`;
+    }
+    const si = series.findIndex(p => p.t === state.t);
+    if (si >= 0) out += `<rect x="${m.l + band * si}" y="${m.t}" width="${band}" height="${ph}" rx="4" style="fill:var(--sel)"/>`;
+    // 沒有數字的月份：淡淡標出「無資料」
+    series.forEach((p, i) => {
+      if (!p.gap) return;
+      out += `<text x="${cx(i)}" y="${y(0) - 6}" text-anchor="middle" style="font-size:10px;fill:var(--muted)">${band >= 14 ? "無資料" : "·"}</text>`;
+    });
+    // 互動熱區（在色塊後方：點空白處只切換月份）
+    series.forEach((p, i) => {
+      out += `<rect class="hit" data-i="${i}" x="${m.l + band * i}" y="${m.t}" width="${band}" height="${ph + 22}" fill="transparent" style="cursor:pointer"/>`;
+    });
+    series.forEach((p, i) => {
+      if (p.gap) return;
+      const x = cx(i) - bw / 2;
+      const segs = segMeta.map(s => ({ ...s, v: p.vals.get(s.key) || 0 }));
+      const pos = segs.filter(s => s.v > 0), neg = segs.filter(s => s.v < 0);
+      let acc = 0;
+      pos.forEach((s, k) => {
+        const y0 = y(acc), y1 = y(acc + s.v); acc += s.v;
+        const top = y1 + (k === pos.length - 1 ? 0 : 1), bot = y0 - (k === 0 ? 0 : 1);
+        out += `<path class="seg${s.drill ? " drill" : ""}" data-i="${i}" data-key="${s.key}" d="${roundedRect(x, top, bw, bot - top, 4, k === pos.length - 1 ? "top" : null)}" style="fill:${s.color}"/>`;
+      });
+      acc = 0;
+      neg.forEach((s, k) => {
+        const y0 = y(acc), y1 = y(acc + s.v); acc += s.v;
+        const top = y0 + (k === 0 ? 0 : 1), bot = y1 - (k === neg.length - 1 ? 0 : 1);
+        out += `<path class="seg${s.drill ? " drill" : ""}" data-i="${i}" data-key="${s.key}" d="${roundedRect(x, top, bw, bot - top, 4, k === neg.length - 1 ? "bottom" : null)}" style="fill:${s.color}"/>`;
+      });
+    });
+    // 總計線：沒有數字的月份斷開
+    if (lineShown()) {
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) out += `<polyline points="${run.join(" ")}" fill="none" style="stroke:var(--ink);pointer-events:none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+        else if (run.length === 1) out += `<circle cx="${run[0].split(",")[0]}" cy="${run[0].split(",")[1]}" r="2" style="fill:var(--ink);pointer-events:none"/>`;
+        run = [];
+      };
+      series.forEach((p, i) => { if (ok(p.total)) run.push(`${cx(i).toFixed(1)},${y(p.total).toFixed(1)}`); else flush(); });
+      flush();
+    }
+    if (si >= 0 && lineShown() && ok(series[si].total)) {
+      const d = atRoot ? 2 : decFor([series[si].total]);
+      out += `<circle cx="${cx(si)}" cy="${y(series[si].total)}" r="4.5" style="fill:var(--ink);stroke:var(--surface);pointer-events:none" stroke-width="2"/>`;
+      const anchor = si > series.length - 3 ? "end" : si < 2 ? "start" : "middle";
+      out += `<text x="${cx(si)}" y="${Math.max(11, y(series[si].total) - 12)}" text-anchor="${anchor}" style="fill:var(--ink);font-weight:500;font-size:12px;pointer-events:none">${atRoot ? plain(series[si].total, 2) + "%" : signed(series[si].total, d)}</text>`;
+    }
+    const every = band < 9 ? 12 : band < 16 ? 6 : band < 28 ? 3 : 1;
+    series.forEach((p, i) => {
+      const mm = +DATA.months[p.t].slice(5);
+      const janSoon = i === 0 && series.slice(1, 5).some(q => DATA.months[q.t].endsWith("-01"));
+      if (mm === 1 || (i === 0 && !janSoon)) {
+        out += `<text class="yr" x="${cx(i)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : "middle"}">${DATA.months[p.t].slice(0, 4)}</text>`;
+      }
+      const nearSel = every > 1 && Math.abs(p.t - state.t) <= 1 && p.t !== state.t;
+      if (((mm - 1) % every === 0 && every < 12 && !nearSel) || p.t === state.t) {
+        out += `<text x="${cx(i)}" y="${m.t + ph + 16}" text-anchor="middle" ${p.t === state.t ? 'style="fill:var(--ink);font-weight:500"' : ""}>${mm}</text>`;
+      }
+    });
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("height", H);
+    svg.setAttribute("aria-label", `${label(state.node)} 底下各項目對 ${indexWord()} ${modeWord()}的貢獻，${monthLabel(series[0].t)} 至 ${monthLabel(series[series.length - 1].t)}`);
+    svg.innerHTML = out;
+    svg._geom = { cx, W };
+  }
+
+  const tip = $("tip");
+  svg.addEventListener("pointermove", e => {
+    const el = e.target.closest(".seg, .hit");
+    if (!el) { tip.hidden = true; return; }
+    const i = +el.dataset.i, p = series[i], on = el.dataset.key;
+    const atRoot = state.node === V().root;
+    let html;
+    if (p.gap) {
+      html = `<h3><span>${monthLabel(p.t)}</span><b>—</b></h3><p class="warn">${esc(p.gap)}</p>`;
+    } else {
+      const d = decFor([...p.vals.values()]);
+      const rows = [...segMeta.filter(s => !s.hatch).reverse(), ...segMeta.filter(s => s.hatch)].map(s => {   // 季調差異放最後（同 PCE 版殘差）
+        const f = !s.hatch && s.key !== "other" ? flagOf(s.key, p.t) : null;
+        return `<div class="${String(s.key) === on ? "on" : ""}"><i class="${s.hatch ? "hatch" : ""}" style="${s.hatch ? "" : `background:${s.color}`}"></i><span>${esc(s.name)}${f ? `<span class="sub-mark">（${f.label}）</span>` : ""}</span><b>${signed(p.vals.get(s.key) || 0, d)}</b></div>`;
+      }).join("");
+      const head = !ok(p.total) ? "—" : atRoot ? `${plain(p.total, 2)}%` : signed(p.total, d);
+      const resid = state.mode === "yoy" && atRoot && ok(p.resid) ? `<div><i class="ring"></i><span>計算差異</span><b>${signed(p.resid, d)}</b></div>` : "";
+      const meta = segMeta.find(s => String(s.key) === on);
+      const notes = [];
+      if (levelNoOwn) notes.push("此層沒有官方季調數字，總計為子項加總");
+      if (meta && meta.hatch) notes.push("季調差異：季調後的子項加總和這一層自己的季調月增率貢獻的差額");
+      else if (meta) notes.push(meta.drill ? "點一下展開這一項" : meta.key === "other" ? "「其他」是被隱藏項目的合計，點圖例可以重新顯示" : "這是最細項目");
+      else notes.push("點一下切換到這個月");
+      html = `<h3><span>${monthLabel(p.t)}</span><b>${head}</b></h3>${rows}${resid}${notes.map((n, k) => `<p${k === 0 && levelNoOwn ? ' class="warn"' : ""}>${esc(n)}</p>`).join("")}`;
+    }
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const g = svg._geom, scale = svg.clientWidth / g.W, x = g.cx(i) * scale, tw = tip.offsetWidth;
+    let left = x + 14;
+    if (left + tw > svg.clientWidth) left = x - tw - 14;
+    tip.style.left = Math.max(0, left) + "px";
+    tip.style.top = "8px";
+  });
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; });
+  svg.addEventListener("click", e => {
+    const el = e.target.closest(".seg, .hit");
+    if (!el) return;
+    state.t = series[+el.dataset.i].t;
+    const meta = el.classList.contains("seg") ? segMeta.find(s => String(s.key) === el.dataset.key) : null;
+    tip.hidden = true;
+    if (meta && meta.drill) drillTo(meta.key); else render();
+  });
+
+  // ---------- 下方列表 ----------
+  function renderLedger(snap, plan) {
+    const extra = [];
+    if (state.mode === "mom" && ok(snap.sadiff)) extra.push(snap.sadiff);
+    if (state.mode === "yoy" && ok(snap.resid)) extra.push(snap.resid);
+    const d = decFor(snap.rows.map(r => r.contrib).concat(extra));
+    const val = r => ok(r.contrib) ? r.contrib : -Infinity;
+    const list = [...snap.rows].sort(state.sort === "contrib" ? (a, b) => val(b) - val(a) : (a, b) => a.order - b.order);
+    const max = Math.max(...list.map(r => ok(r.contrib) ? Math.abs(r.contrib) : 0), ...extra.map(Math.abs), 1e-12);
+    $("ledger-title").innerHTML = `${monthLabel(state.t)} · ${esc(label(state.node))} 底下各項目<em>對${indexWord()}${modeWord()}的貢獻，百分點</em>`;
+    const head = `<div class="row head" role="row"><span role="columnheader">項目</span><span class="num c-w" role="columnheader" title="上月相對重要性，和 BLS 新聞稿相同口徑">相對重要性</span><span class="num c-chg" role="columnheader">${modeWord()}</span><span role="columnheader" aria-hidden="true"></span><span class="num" role="columnheader">貢獻</span></div>`;
+    const barOf = (v, color, cls) => {
+      if (!ok(v)) return "";
+      const half = Math.abs(v) / max * 50;
+      return v >= 0 ? `<i class="pos ${cls || ""}" style="left:50%;width:${half}%;${color ? `background:${color}` : ""}"></i>`
+        : `<i class="neg ${cls || ""}" style="left:${50 - half}%;width:${half}%;${color ? `background:${color}` : ""}"></i>`;
+    };
+    const fmtC = c => ok(c) ? signed(c, state.mode === "yoy" ? 1 : 2) + "%" : "—";
+    const body = list.map(r => {
+      const color = plan.map.get(r.id);
+      const off = hiddenSet().has(r.id);
+      const sub = `<span class="en">${esc(r.en)}</span>${r.drill ? `<span class="en"> · </span>${kidsOf(r.id).length} 個子項` : ""}${off ? " · 圖上已併入「其他」" : ""}${flagHtml(r.flag, r.noSA)}`;
+      return `<div class="row${r.drill ? " drillable" : ""}${off ? " muted" : ""}" role="row" ${r.drill ? `tabindex="0" data-id="${esc(r.id)}" aria-label="展開 ${esc(r.name)}"` : ""}>
+        <span class="name" role="cell"><i style="background:${color}"></i><span>${esc(r.name)}<small>${sub}</small></span>${r.drill ? '<span class="chev" aria-hidden="true">›</span>' : ""}</span>
+        <span class="num dim c-w" role="cell">${fmtWeight(r.weight)}</span>
+        <span class="num dim c-chg" role="cell">${fmtC(r.change)}</span>
+        <span class="bar" role="cell" aria-hidden="true">${barOf(r.contrib, color)}</span>
+        <span class="num${ok(r.contrib) ? "" : " na"}" role="cell">${ok(r.contrib) ? signed(r.contrib, d) : "—"}</span>
+      </div>`;
+    }).join("");
+    const nm = esc(label(state.node));
+    let foot = "";
+    if (snap.gap) foot += `<div class="row resid" role="row"><span class="name" role="cell"><span>${esc(snap.gap)}</span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span role="cell"></span><span class="num" role="cell"></span></div>`;
+    if (state.mode === "mom" && !snap.noOwn) {
+      foot += `<div class="row resid" role="row"><span class="name" role="cell"><i class="hatch"></i><span>季調差異<small>季調後的子項加總和${snap.isRoot ? "總指數" : "這一層"}季調月增率貢獻的差額</small></span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span class="bar" role="cell" aria-hidden="true">${barOf(snap.sadiff, null, "hatch")}</span><span class="num dim" role="cell">${ok(snap.sadiff) ? signed(snap.sadiff, d) : "—"}</span></div>`;
+    }
+    if (state.mode === "yoy" && snap.isRoot) {
+      foot += `<div class="row resid" role="row"><span class="name" role="cell"><i class="ring"></i><span>計算差異<small>BLS 官方年增率與各項貢獻加總的差異</small></span></span><span class="num c-w" role="cell"></span><span class="num c-chg" role="cell"></span><span role="cell"></span><span class="num dim" role="cell">${ok(snap.resid) ? signed(snap.resid, d) : "—"}</span></div>`;
+    }
+    const totName = snap.isRoot ? `${indexWord()}（BLS 官方${state.mode === "mom" ? "，季調" : ""}）` : snap.noOwn ? `${nm} 合計<small>此層沒有官方季調數字，總計為子項加總</small>` : state.mode === "mom" ? `${nm}（自身季調）` : `${nm} 合計`;
+    const totVal = snap.isRoot ? snap.headline : snap.total;
+    foot += `<div class="row total" role="row"><span class="name" role="cell"><span>${totName}</span></span><span class="num c-w" role="cell">${fmtWeight(snap.nodeWeight)}</span><span class="num c-chg" role="cell">${fmtC(snap.nodeChange)}</span><span role="cell"></span><span class="num" role="cell">${ok(totVal) ? signed(totVal, snap.isRoot ? 2 : d) : "—"}</span></div>`;
+    $("ledger").innerHTML = head + body + foot;
+  }
+  $("ledger").addEventListener("click", e => { const r = e.target.closest(".row.drillable"); if (r) drillTo(r.dataset.id); });
+  $("ledger").addEventListener("keydown", e => {
+    const r = e.target.closest(".row.drillable");
+    if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); drillTo(r.dataset.id); }
+  });
+
+  const crumbLabel = id => id === "G" ? "通用分類" : id === V().root ? indexWord() : label(id);
+  function renderChrome(plan) {
+    const path = pathTo(state.node);
+    $("crumbs").innerHTML = path.map((id, k) => k === path.length - 1
+      ? `<span class="here" aria-current="page">${esc(crumbLabel(id))}</span>`
+      : `<button type="button" data-id="${esc(id)}">${esc(crumbLabel(id))}</button><span class="sep" aria-hidden="true">›</span>`).join("");
+    $("chart-title").innerHTML = `${esc(label(state.node))} 底下各項目的貢獻<em>對${indexWord()}${modeWord()}，百分點</em>`;
+    const anyDrill = segMeta.some(s => s.drill);
+    $("chart-hint").textContent = anyDrill ? "點色塊往下展開，點空白處切換月份，點圖例可隱藏項目" : "這一層都是最細項目；點柱子切換月份，點圖例可隱藏項目";
+    const kids = kidsOf(state.node), hid = hiddenSet();
+    const parts = [];
+    if (levelHasSadiff) parts.push(`<span class="lg-static" title="季調後的子項加總和這一層自己的季調月增率貢獻的差額；不能隱藏"><i class="hatch"></i>季調差異</span>`);
+    const other = segMeta.find(s => s.key === "other");
+    if (other) parts.push(`<span class="lg-static"><i style="background:var(--other)"></i>${esc(other.name)}</span>`);
+    for (const k of [...kids].reverse()) {
+      if (plan.folded.has(k)) continue;
+      const on = !hid.has(k);
+      parts.push(`<button type="button" class="lg" data-key="${esc(k)}" aria-pressed="${on}" title="${on ? "點一下隱藏，併入「其他」" : "點一下重新顯示"}"><i style="background:${plan.map.get(k)}"></i>${esc(label(k))}</button>`);
+    }
+    const atRoot = state.node === V().root;
+    const lineName = atRoot ? `${indexWord()} ${modeWord()}（BLS 官方）` : levelNoOwn || state.mode === "yoy" ? `${label(state.node)}的貢獻合計` : `${label(state.node)}的貢獻（自身季調）`;
+    parts.push(`<button type="button" class="lg" data-key="line" aria-pressed="${lineShown()}" title="點一下隱藏或顯示總計線${levelNoOwn ? "。此層沒有官方季調數字，總計為子項加總" : ""}"><i class="line-key"></i>${esc(lineName)}</button>`);
+    if (hid.size || !lineShown()) parts.push(`<button type="button" class="lg-reset" id="lg-reset">全部顯示</button>`);
+    $("legend").innerHTML = parts.join("");
+  }
+  function toggleItem(key) {
+    if (key === "line") {
+      const k = levelKey();
+      if (lineOffByLevel.has(k)) lineOffByLevel.delete(k); else lineOffByLevel.add(k);
+    } else {
+      const hid = hiddenSet();
+      if (hid.has(key)) hid.delete(key); else hid.add(key);
+    }
+    render();
+  }
+  $("legend").addEventListener("click", e => {
+    if (e.target.closest("#lg-reset")) { hiddenSet().clear(); lineOffByLevel.delete(levelKey()); render(); return; }
+    const b = e.target.closest("button.lg");
+    if (b) toggleItem(b.dataset.key);
+  });
+
+  function render() {
+    syncControls();
+    const plan = colorPlan(state.node);
+    const snap = snapshot(state.t);
+    chartSeries(plan);
+    renderReading(snap);
+    renderChrome(plan);
+    drawChart();
+    renderLedger(snap, plan);
+  }
+
+  $("vintage").textContent = DATA.vintage;
+  // 下次發布：pipeline/release_dates.csv 的日期（美東 8:30，已換算成台北時間）；顯示下一個還沒到的
+  (function () {
+    const now = Date.now();
+    const next = (DATA.releases || []).find(r => Date.parse(r.tpe) > now);
+    if (!next) return;
+    const [y, mo, dd] = next.tpe.slice(0, 10).split("-").map(Number);
+    const wd = "日一二三四五六"[new Date(Date.UTC(y, mo - 1, dd)).getUTCDay()];
+    const el = $("next-release");
+    el.textContent = `下次發布：${y} 年 ${mo} 月 ${dd} 日（${wd}）${next.tpe.slice(11, 16)}（台北）· ${monthName(next.m)}資料`;
+    el.title = `BLS 在美東時間 ${next.et} 發布`;
+    el.hidden = false;
+  })();
+  let lastW = 0;
+  new ResizeObserver(() => {
+    const w = $("chart").clientWidth;
+    if (w && w !== lastW) { lastW = w; drawChart(); }
+  }).observe($("chart"));
+  const h0 = readHash();
+  if (h0) { state.index = h0.index; drillTo(h0.node, true); } else render();
+})();
+</script>

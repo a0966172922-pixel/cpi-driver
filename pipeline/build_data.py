@@ -23,7 +23,7 @@ from difflib import SequenceMatcher
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sources                                           # noqa: E402
 from tree import (CORE_GROUPS, TOL_FAIL, base_weights, check_totals, contributions, fill_missing,  # noqa: E402
-                  load_structure, node_own_mom, weight_years)
+                  group_own_mom, load_structure, node_own_mom, weight_years)
 
 FIRST_MONTH = "2015-12"            # 2016 年權重的起點；網頁從 2016 年 1 月開始
 ROOT, CORE = "SA0", "SA0L1E"
@@ -135,6 +135,10 @@ def compute(raw, sa_method="implied"):
                          official["core"]["nsa"], official["core"]["sa"], months)
     own = node_own_mom(struct, res, filled, official["cpi"]["nsa"], official["cpi"]["sa"], set(leaves))
     ownc = node_own_mom(struct, resc, filled, official["core"]["nsa"], official["core"]["sa"], set(core_leaves))
+    # 通用分類（網頁的「通用分類」檢視）：能源、核心商品、核心服務用 BLS 官方彙總序列；食品就是 SAF1 節點
+    by_group = {g: [n["code"] for n in struct if n["leaf"] and n["group"] == g] for g in ("energy", "cg", "cs")}
+    for g, L in by_group.items():
+        own["@" + g] = group_own_mom(res, L, official[g]["nsa"], official[g]["sa"], official["cpi"]["nsa"], official["cpi"]["sa"])
     d1, e1, w1 = check_totals(res, months, "CPI ")
     d2, e2, w2 = check_totals(resc, months, "核心 CPI ")
     report = {"months": months, "struct": struct, "filled": filled, "subst": subst, "W": W, "Wc": Wc,
@@ -261,7 +265,8 @@ def make_data(rep):
         "nodes": nodes,
         "contrib": {"cpi": pack(res, list(res["yoy"])), "core": pack(resc, list(resc["yoy"]))},
         "totals": {"cpi": totals(res, "cpi"), "core": totals(resc, "core")},
-        # 上層自己的季調月增率貢獻（逐層展開時的總計線；和子項加總的差額是該層的季調差異）
+        # 上層自己的季調月增率貢獻（逐層展開時的總計線；和子項加總的差額是該層的季調差異）；
+        # "@energy"、"@cg"、"@cs" 是通用分類三組（用 BLS 官方彙總序列）
         "own": {"cpi": {c: [_r(v, 5) for v in r[cut]] for c, r in rep["own"].items()},
                 "core": {c: [_r(v, 5) for v in r[cut]] for c, r in rep["ownc"].items()}},
     }
