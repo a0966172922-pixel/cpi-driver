@@ -32,12 +32,13 @@
 | `.github/workflows/update.yml` | 排程：查新資料、抓資料、計算、commit、部署 GitHub Pages、失敗開 Issue |
 | `pipeline/build_data.py` | 產生資料檔的主程式（argparse；錯誤一律轉成 `::error::` 逐行輸出後 `sys.exit(1)`） |
 | `pipeline/sources.py` | 呼叫 BLS API（以及必要時的手動備援來源） |
-| `pipeline/tree.py` | 建立樹狀結構、計算權重與貢獻度、驗證 |
+| `pipeline/tree.py` | 建立樹狀結構、計算權重與貢獻度（對 CPI、對核心 CPI，年增率、月增率）、驗證 |
 | `pipeline/structure.json` | CPI 項目的樹狀結構、BLS item code、英文名稱與中文名稱 |
 | `pipeline/make_structure.py` | BLS 改項目結構時，用新的檔案重建結構檔；既有中文名稱保留，新項目暫用英文並列出 |
-| `weights/`（名稱待定） | 每年 12 月相對重要性表，轉成標準函式庫讀得到的格式（見「二、2」） |
+| `pipeline/weights/` | 每年 12 月相對重要性表，一年一個 CSV（見「二、2」） |
+| `pipeline/make_weights.py` | 把 BLS 原始相對重要性表（XLSX）轉成 `pipeline/weights/` 的 CSV；每年 2 月下載新表後執行（比照 `make_structure.py`） |
 | `site/template.html` | 網頁模板（HTML 片段，從 `<title>` 開始，不含 `<!doctype>`；資料以 `/*DATA*/null`、計算程式以 `/*COMPUTE*/` 佔位） |
-| `site/compute.js` | 網頁端計算，結尾 `if (typeof module !== "undefined") module.exports = {...}` 方便用 node 測試 |
+| `site/compute.js` | 網頁端只做顯示用的加總與漲幅計算（貢獻度已在 Python 算好），結尾 `if (typeof module !== "undefined") module.exports = {...}` 方便用 node 測試 |
 | `build_site.py` | 把 `data/cpi.json` 與 `compute.js` 嵌入模板，補上文件開頭（`lang="zh-Hant"`、viewport），輸出 `public/index.html` |
 | `data/cpi.json` | 最新資料（排程自動 commit） |
 
@@ -158,7 +159,9 @@
 ### 2. 權重：12 月相對重要性表
 
 - 使用 BLS 每年公布的 **12 月「相對重要性」（relative importance）表**（U.S. city average, CPI-U）。
-- 轉成標準函式庫可讀的格式（CSV 或 JSON）存在 repo 內，一年一個檔案，並保留來源年份與 BLS 原始名稱。轉檔工具可用 openpyxl（手動執行）。
+- 存成 **`pipeline/weights/` 底下一年一個 CSV**，保留來源年份與 BLS 原始名稱（含縮排層級）。
+- 轉檔程式 **`pipeline/make_weights.py`**：輸入 BLS 原始檔（XLSX），輸出該年 CSV，並檢查格式、列出和前一年相比新增／消失的項目。可用 openpyxl（手動執行，檔案開頭註明 `pip install openpyxl`）。每年 2 月使用者只要下載新表、執行這支程式、commit 即可，README 要寫清楚步驟。
+- BLS 原始檔放在 `bls_raw/`（使用者手動下載上傳）；排程只讀 `pipeline/weights/` 的 CSV。
 - **每年 2 月人工更新**（下一次：**2027 年 2 月**，加入 2026 年 12 月表）。
 - 需要的年份：2015 年 12 月起每一年（2016 年的月權重要用 2015 年 12 月表）。
 - 排程發現最新月份所屬年份 Y，但 repo 裡沒有 Y−1 年 12 月的表時，**要讓執行失敗並說明要更新哪個檔案**，不能用舊權重硬算。
@@ -174,6 +177,17 @@ w_i(t) = w_i(12月) × [ I_i(t) ÷ I_i(12月) ] ÷ [ I_總(t) ÷ I_總(12月) ]
 
 - t 屬於 Y 年時，「12 月」= Y−1 年 12 月，`w_i(12月)` 取 Y−1 年 12 月表。
 - t 本身就是 12 月時，`w_i(t)` 就是該年 12 月表（這個值同時是下一年的起點）。
+
+### 3-1. 權重正規化
+
+- 每張 12 月表的**最細項目權重先正規化成合計 100**，再用來推算當月權重與貢獻。
+- 對核心 CPI 的貢獻：核心最細項目（排除食品、能源）的權重另外正規化成合計 100，推算當月權重時公式中的總指數改用核心 CPI（`SA0L1E`），與核心 CPI 的變動比較。
+
+### 3-2. 計算在 Python 完成
+
+- 所有貢獻度在 **Python（`pipeline/tree.py`）算好並驗證**，驗證不過就讓排程失敗。
+- 要算的組合：**對 CPI 的貢獻**、**對核心 CPI 的貢獻**（核心模式用），各有**年增率**與**月增率**，共四組，全部存進資料檔。
+- 瀏覽器只負責顯示，以及把使用者選的項目加總（貢獻可直接相加）。
 
 ### 4. 月增率貢獻
 
@@ -204,7 +218,7 @@ w_i(t) = w_i(12月) × [ I_i(t) ÷ I_i(12月) ] ÷ [ I_總(t) ÷ I_總(12月) ]
 
 用**季調**指數，複利換算（同 PCE 版）：
 3 個月年化 = (SA(t) ÷ SA(t−3))⁴ − 1；6 個月年化 = (SA(t) ÷ SA(t−6))² − 1。
-只提供 CPI 與核心 CPI（同 PCE 版只提供 PCE、核心 PCE；若要擴大範圍先問）。
+提供四個：**CPI、核心 CPI、核心商品、核心服務**（`SA0`、`SA0L1E`、`SACL1E`、`SASLE` 的季調指數）。
 
 ### 7. 缺漏月份（2025 年 10 月）
 
@@ -224,7 +238,7 @@ w_i(t) = w_i(12月) × [ I_i(t) ÷ I_i(12月) ] ÷ [ I_總(t) ÷ I_總(12月) ]
 - 依 BLS 的 CPI 項目階層建樹，**最細到有權重的 item strata**。
 - 有「Unsampled」子項的節點：把**該節點當最細項目**（不往下展開）。
 - 結構與 BLS item code 對照存在 `pipeline/structure.json`；排程時檢查 API 回傳的序列是否都存在、名稱是否對得上（同 PCE 版用 `SequenceMatcher` 比對，列出最多 15 筆差異），對不上就失敗並說明要重建結構檔。
-- BLS 調整項目結構（新增、合併項目）時的處理方式，設計時先問使用者。
+- 2015～2025 年間 BLS 新增、刪除、改名、合併的項目：先列出清單與建議處理方式，**經使用者確認後才寫程式**；確認後的處理規則記到本節。
 
 ### 9. 通用分類：四組
 
@@ -245,7 +259,11 @@ w_i(t) = w_i(12月) × [ I_i(t) ÷ I_i(12月) ] ÷ [ I_總(t) ÷ I_總(12月) ]
 ### 10. 驗證
 
 - **每次執行都要驗證**：各最細項目貢獻加總 = 總指數變動（年增率用未季調總指數；月增率用季調總指數，但差額歸「季調差異」，不算錯）。不符就讓執行失敗並列出月份與差額。
-- 相對重要性表只到小數 3 位、指數也經四捨五入，所以加總不會分毫不差：容許誤差的大小與超出時的顯示方式，實作前先問使用者。
+- **容許誤差**（最細項目權重已先正規化到 100）：各項貢獻加總與總指數變動的差異
+  - 超過 **0.02 個百分點** → 執行**失敗**，列出月份與差額；
+  - 超過 **0.005 個百分點** → 只印**警告**（`::warning::`）；
+  - 對 CPI、對核心 CPI，年增率、月增率都要檢查；**季調差異不納入**這項檢查。
+- **開發時**要把 2016 年以來每個月的實際差異（四組）列給使用者看，由使用者決定要不要收緊門檻。
 - 同時驗證：每張 12 月表的最細項目權重加總 ≈ 100；每個父節點權重 = 子項加總。
 - **開發時**另外和 BLS 新聞稿 Table 6、7 的大項貢獻比對，比對結果寫在 PR 說明（不放進排程）。
 
@@ -255,7 +273,7 @@ w_i(t) = w_i(12月) × [ I_i(t) ÷ I_i(12月) ] ÷ [ I_總(t) ÷ I_總(12月) ]
 
 ### 1. 排程
 
-- GitHub Actions **每個工作日台北 21:51** 執行：`cron: "51 13 * * 1-5"`（UTC 13:51）。BLS 美東 8:30 發布。另外保留 `workflow_dispatch` 與 `push`（`site/**`、`pipeline/**`、權重檔、`build_site.py`、workflow 本身）觸發。
+- GitHub Actions **每個工作日台北 22:07** 執行：`cron: "7 14 * * 1-5"`（UTC 14:07，和 PCE 版一致）。BLS 美東 8:30 發布，夏令與標準時間都已經過了。另外保留 `workflow_dispatch` 與 `push`（`site/**`、`pipeline/**`、權重檔、`build_site.py`、workflow 本身）觸發。
 - **先用 1 次請求查最新月份**（例如只查 `CUUR0000SA0` 當年資料），和 `data/cpi.json` 的最後一個月比較；**沒有新資料就結束**，不抓完整資料、不 commit、不部署（手動執行或 push 時仍重建並部署網站，同 PCE 版的 `publish` 判斷）。
 - 有新資料時重抓 2016 年起完整歷史（季調因子每年 2 月會修正過去 5 年）。
 - 其餘照 PCE 版：`permissions`（contents、pages、id-token；另加 `issues: write`）、`concurrency`、commit 身分 `github-actions[bot]`、commit 訊息「BLS 資料更新：{vintage}」、上傳與部署分成兩個 job（`sleep 20`、第一次部署失敗等 60 秒再試一次）。
